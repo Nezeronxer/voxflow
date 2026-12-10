@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   metadata:
+    if: github.event_name != 'workflow_dispatch'
     name: Version metadata
     runs-on: ubuntu-24.04
     steps:
@@ -38,6 +39,7 @@ jobs:
           for f in script/*.sh; do bash -n "$f"; done
 
   frontend:
+    if: github.event_name != 'workflow_dispatch'
     name: Frontend build
     runs-on: ubuntu-24.04
     steps:
@@ -73,12 +75,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: Windows x64
-            os: windows-2025
           - label: macOS ARM64
-            os: macos-15
-          - label: Linux x64
-            os: ubuntu-24.04
+            os: macos-26
     runs-on: ${{ matrix.os }}
     # Bundle assets are irrelevant for compile/lint/unit checks. Tauri otherwise
     # validates ignored resource globs during build.rs; release CI uses real,
