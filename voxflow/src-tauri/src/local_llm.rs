@@ -277,7 +277,11 @@ pub struct Remote {
 
 fn curl_json(url: &str, proxy: &str, headers: &[&str]) -> Result<serde_json::Value> {
     let mut cmd = net::curl();
-    net::apply_proxy(&mut cmd, proxy);
+    if url.starts_with("https://huggingface.co/") {
+        cmd.arg("--noproxy").arg("*");
+    } else {
+        net::apply_proxy(&mut cmd, proxy);
+    }
     cmd.arg("-sL")
         .arg("--fail")
         .arg("-m")
@@ -416,7 +420,11 @@ fn download_verified(
             .map(|m| m.len() > 0)
             .unwrap_or(false);
         let mut cmd = net::curl();
-        net::apply_proxy(&mut cmd, proxy);
+        if event_name == "llama-runtime" {
+            net::apply_proxy(&mut cmd, proxy);
+        } else {
+            cmd.arg("--noproxy").arg("*");
+        }
         cmd.arg("-L")
             .arg("--fail")
             .arg("--silent")
@@ -1171,6 +1179,15 @@ pub fn state() -> LocalLlmState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires network access to huggingface.co"]
+    fn model_metadata_bypasses_configured_proxy() {
+        let model = &CATALOG[0];
+        let remote = resolve_model(model, "http://127.0.0.1:9").expect("direct model metadata");
+        assert!(remote.url.starts_with("https://huggingface.co/"));
+        assert!(!remote.sha256.is_empty());
+    }
 
     #[test]
     fn catalog_ids_are_unique_and_default_exists() {

@@ -159,7 +159,7 @@ export default function SettingsHub({
           )}
           {egress.summary}
         </span>
-        <span>VoxFlow 2.4.10</span>
+        <span>VoxFlow 2.4.11</span>
       </footer>
     </div>
   );

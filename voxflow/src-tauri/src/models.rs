@@ -562,7 +562,7 @@ pub fn ensure_default_models(app: AppHandle, settings: &crate::settings::Setting
 }
 
 /// Имена моделей, чью загрузку попросили отменить. Цикл curl проверяет флаг
-/// раз в 400 мс, убивает curl и оставляет .part — следующий «Скачать» докачает.
+/// раз в 100 мс, убивает curl и оставляет .part — следующий «Скачать» докачает.
 static CANCEL_REQUESTS: parking_lot::Mutex<Vec<String>> = parking_lot::Mutex::new(Vec::new());
 pub fn cancel_download(name: &str) {
     let mut requests = CANCEL_REQUESTS.lock();
@@ -644,14 +644,15 @@ fn spawn_download(app: AppHandle, name: String, proxy: String) -> Result<()> {
 }
 
 /// Понятная причина вместо «exit status: 6»: чаще всего из РФ это недоступный
-/// huggingface.co, и лечится прокси в настройках.
+/// huggingface.co.
 fn curl_failure(artifact: &str, code: Option<i32>, stderr: &str) -> anyhow::Error {
     let hint = match code {
-        Some(5) => "не удалось подключиться к прокси — проверьте адрес прокси в настройках",
         Some(6) | Some(7) | Some(35) | Some(52) | Some(56) => {
-            "нет связи с huggingface.co — проверьте интернет или укажите прокси в настройках «Облако»"
+            "нет прямой связи с huggingface.co — проверьте интернет"
         }
-        Some(28) => "сеть слишком медленная или соединение зависло — повторите, загрузка продолжится",
+        Some(28) => {
+            "сеть слишком медленная или соединение зависло — повторите, загрузка продолжится"
+        }
         Some(22) => "сервер отказал в выдаче файла (HTTP-ошибка) — повторите позже",
         Some(23) => "не удалось записать файл — проверьте свободное место на диске",
         _ => "загрузка прервалась — повторите, она продолжится с места обрыва",
@@ -674,7 +675,7 @@ fn download_artifact<R: tauri::Runtime>(
     dest: &std::path::Path,
     artifact: Artifact,
     (base, total): (u64, u64),
-    proxy: &str,
+    _proxy: &str,
 ) -> Result<()> {
     // .part уникален: расширения файлов различны, with_extension не конфликтует.
     let part = dest.with_extension("part");
@@ -691,7 +692,7 @@ fn download_artifact<R: tauri::Runtime>(
             .map(|meta| meta.len() > 0)
             .unwrap_or(false);
         let mut cmd = crate::net::curl();
-        crate::net::apply_proxy(&mut cmd, proxy);
+        cmd.arg("--noproxy").arg("*");
         cmd.arg("-L")
             .arg("--fail")
             .arg("--silent")
@@ -707,7 +708,7 @@ fn download_artifact<R: tauri::Runtime>(
             .map_err(|e| anyhow!("не удалось запустить curl: {e}"))?;
 
         let status = loop {
-            std::thread::sleep(Duration::from_millis(400));
+            std::thread::sleep(Duration::from_millis(100));
             let received = base + std::fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
             let _ = app.emit(
                 "model:progress",
@@ -1073,11 +1074,11 @@ mod tests {
     }
 
     /// Живая загрузка маленького файла GigaAM с HF: докачка с середины .part,
-    /// отмена и внятная ошибка при мёртвом прокси.
+    /// отмена и прямая загрузка при мёртвом прокси.
     #[cfg(not(windows))]
     #[test]
     #[ignore = "requires network access to huggingface.co"]
-    fn download_artifact_resumes_cancels_and_explains_proxy_failure() {
+    fn download_artifact_resumes_cancels_and_bypasses_proxy() {
         let app = tauri::test::mock_app();
         let handle = app.handle();
         let artifact = GIGAAM_ARTIFACTS[3]; // vocab.txt, 13 КБ
@@ -1106,7 +1107,7 @@ mod tests {
         assert!(!cancelled.exists());
 
         let proxied = dir.join("proxied.txt");
-        let err = download_artifact(
+        download_artifact(
             handle,
             "t-proxy",
             &url,
@@ -1115,8 +1116,8 @@ mod tests {
             span,
             "http://127.0.0.1:9",
         )
-        .unwrap_err();
-        assert!(err.to_string().contains("прокси"), "{err}");
+        .expect("model download must bypass the configured proxy");
+        assert_eq!(std::fs::read(&proxied).unwrap(), full);
         let _ = std::fs::remove_dir_all(dir);
     }
 
