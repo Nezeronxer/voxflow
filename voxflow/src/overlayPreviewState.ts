@@ -86,6 +86,11 @@ export function resolveOverlayPreviewEvent(
   };
 }
 
+// Время на чтение готового текста; новая запись всегда сбрасывает итог сразу.
+export function finalPreviewHoldMs(text: string): number {
+  return Math.max(6000, Math.min(20000, Array.from(text).length * 1000 / 16));
+}
+
 export function previewPillMode(
   status: OverlayStatus,
   hasPreview: boolean,

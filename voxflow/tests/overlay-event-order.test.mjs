@@ -131,3 +131,9 @@ test("recording preview never starts background AI rewriting", async () => {
   const engine = await readFile(new URL("../src-tauri/src/engine.rs", import.meta.url), "utf8");
   assert.doesNotMatch(engine, /voxflow-preview-ai|struct LivePreview/);
 });
+
+test("the inserted final stays readable without changing automatic insertion", () => {
+  assert.equal(previewState.finalPreviewHoldMs("Да."), 6000);
+  assert.equal(previewState.finalPreviewHoldMs("а".repeat(160)), 10000);
+  assert.equal(previewState.finalPreviewHoldMs("а".repeat(2000)), 20000);
+});

@@ -25,6 +25,7 @@ import { layerDragPosition, type LayerGrab, type LayerPosition } from "./overlay
 import "./overlay.css";
 import {
   overlayMetaLabel,
+  finalPreviewHoldMs,
   type OverlayAi,
   previewPillMode,
   resolveOverlayPreviewEvent,
@@ -104,7 +105,6 @@ const BOX: Record<PillMode, { w: number; h: number }> = {
 };
 const DRAG_HIT_PADDING = 2;
 // Сколько итог диктовки виден после вставки (D-061).
-const FINAL_HOLD_MS = 2000;
 
 // Раскладка громкости по 5 полоскам: центр громче краёв. В stream показываются
 // только средние три (индексы 1..3) - те же ref'ы, тот же rAF-цикл.
@@ -475,13 +475,15 @@ export default function Overlay() {
       if (preview == null) return;
       if (preview.isFinal) {
         showText(preview.text, preview.committedLen);
+        stopScrollRaf();
+        if (scrollRef.current) scrollRef.current.scrollTop = 0;
         finalHoldRef.current = true;
         setFinalHold(true);
         if (finalHoldTimer.current) clearTimeout(finalHoldTimer.current);
         finalHoldTimer.current = setTimeout(() => {
           endFinalHold();
           if (statusRef.current === "idle") resetTextEngine();
-        }, FINAL_HOLD_MS);
+        }, finalPreviewHoldMs(preview.text));
         return;
       }
       if (textRef.current === preview.text && committedLenRef.current === preview.committedLen) {
@@ -565,9 +567,11 @@ export default function Overlay() {
         : previewPillMode(status, hasPreview, finalHold);
   // Метка «GigaAM · ИИ gemma4:e2b» живёт только во время диктовки.
   const metaLabel =
-    mode === "rec" || mode === "stream" || mode === "trans"
-      ? overlayMetaLabel(model, ai)
-      : null;
+    mode === "stream"
+      ? [{ text: finalHold ? "Итог" : status === "transcribing" ? "Обработка" : "Черновик", warn: false }]
+      : mode === "rec" || mode === "trans"
+        ? overlayMetaLabel(model, ai)
+        : null;
   const showOffline = offline && mode === "stream";
 
   const pillHitRect = () => {

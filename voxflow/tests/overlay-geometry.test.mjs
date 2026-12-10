@@ -163,8 +163,8 @@ test("status model and ai fields drive the meta label and are optional", () => {
 });
 
 test("meta label is visible in rec, readable and never overlaps the bars", () => {
-  // Метка считается в rec/stream/trans и рисуется в капсуле rec вместе с полосками.
-  assert.match(overlaySource, /mode === "rec" \|\| mode === "stream" \|\| mode === "trans"\s*\? overlayMetaLabel/);
+  // Модели видны в rec/trans; в stream метка отличает черновик от итога.
+  assert.match(overlaySource, /mode === "rec" \|\| mode === "trans"\s*\? overlayMetaLabel/);
   assert.match(overlaySource, /aq-pill aq-\$\{mode\}\$\{metaLabel \|\| showOffline \? " aq-has-meta" : ""\}/);
   const meta = finalRule(".aq-meta");
   // Читаемо: 11-12 px и светлый текст (альфа не ниже 0.7) на тёмной капсуле.
