@@ -5001,8 +5001,9 @@ pub fn show_before_insert(
     let painted = app
         .emit("partial", prepared_partial_payload(text, seq, lang))
         .is_ok()
-        // The first native resize can take more than 150 ms on a cold WebView.
-        && rx.recv_timeout(Duration::from_millis(300)).is_ok();
+        // A cold or throttled WebView can take several hundred ms to
+        // present its first frame. Healthy views return immediately on ack.
+        && rx.recv_timeout(Duration::from_millis(750)).is_ok();
     app.unlisten(id);
     painted
 }

@@ -478,6 +478,31 @@ export default function Overlay() {
       applyAi(typeof p === "object" && p !== null ? p.ai : undefined);
     });
 
+    // React may mount the text host after the first two frames on a busy
+    // desktop. Require a painted frame with this exact text before the ack.
+    const acknowledgePaint = (seq: number, text: string) => {
+      const deadline = performance.now() + 750;
+      let ready: HTMLSpanElement | null = null;
+      const frame = () => {
+        if (!alive || currentSeqRef.current !== seq || finalSeqRef.current === seq ||
+            statusRef.current === "idle") return;
+        const host = wordsHostRef.current;
+        const viewport = scrollRef.current;
+        if (host?.isConnected && host.textContent === text && viewport?.clientHeight) {
+          if (host === ready && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 2) {
+            void emit(`preview-painted-${seq}`).catch(() => {});
+            return;
+          }
+          viewport.scrollTop = viewport.scrollHeight;
+          ready = host;
+        } else {
+          ready = null;
+        }
+        if (performance.now() < deadline) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    };
+
     const offPartial = subscribe<PartialWithLang>("partial", (e) => {
       const resolved = resolveOverlayPreviewEvent(
         statusRef.current,
@@ -494,13 +519,7 @@ export default function Overlay() {
       if (e.payload.prepared && e.payload.seq != null) {
         const seq = e.payload.seq;
         preparedSeqRef.current = seq;
-        // The first frame lays out and scrolls the words. Acknowledge only
-        // after that frame has had a chance to paint, even for unchanged text.
-        if (IS_TAURI_RUNTIME) requestAnimationFrame(() => requestAnimationFrame(() => {
-          if (alive && currentSeqRef.current === seq && wordsHostRef.current?.textContent === preview.text) {
-            void emit(`preview-painted-${seq}`).catch(() => {});
-          }
-        }));
+        if (IS_TAURI_RUNTIME) acknowledgePaint(seq, preview.text);
       }
       if (preview.isFinal) {
         showText(preview.text, preview.committedLen);

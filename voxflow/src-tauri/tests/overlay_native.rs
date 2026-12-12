@@ -253,6 +253,21 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
             )?;
             check(app, &results, text, false)?;
         }
+        if index == 1 {
+            // A cold WebView may not paint for several hundred milliseconds.
+            // Delay its frames without stalling the UI thread or changing text.
+            app.get_webview_window("overlay").context("overlay")?.eval(
+                r#"(() => {
+                const frame = window.requestAnimationFrame;
+                const resume = performance.now() + 350;
+                window.requestAnimationFrame = cb => frame.call(window, function defer(t) {
+                    if (performance.now() < resume) frame.call(window, defer);
+                    else cb(t);
+                });
+                setTimeout(() => { window.requestAnimationFrame = frame; }, 350);
+            })()"#,
+            )?;
+        }
         let start = Instant::now();
         ensure!(
             show_before_insert(app, text, seq, None),
@@ -306,11 +321,13 @@ fn main() {
         .setup(move |app| {
             let app = app.handle().clone();
             thread::spawn(move || {
-                let result = exercise(&app, b, d);
-                if let Err(e) = &result {
+                if let Err(e) = exercise(&app, b, d) {
+                    // macOS may report a normal termination for AppHandle::exit(1).
+                    // Never let a failed assertion appear as a successful CI job.
                     eprintln!("native overlay failed: {e:#}");
+                    std::process::exit(1);
                 }
-                app.exit(i32::from(result.is_err()));
+                app.exit(0);
             });
             Ok(())
         })
