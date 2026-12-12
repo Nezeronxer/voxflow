@@ -1197,10 +1197,18 @@ impl LocalStt for AutoLangStt {
                 // A busy Russian model is not evidence of English speech.
                 anyhow::bail!("preview model busy");
             };
-            match slot.as_mut() {
-                Some(g) => g.transcribe(samples_16k)?,
-                None => String::new(),
-            }
+            slot.as_mut()
+                .map(|g| g.transcribe(samples_16k))
+                .transpose()?
+        };
+        // A missing model made no prediction. Only an actual empty decode
+        // should trigger the short-noise gate. Retry if neither model is ready.
+        let Some(t) = t else {
+            let mut slot = self.en.try_lock();
+            let Some(p) = slot.as_mut().and_then(|g| g.as_mut()) else {
+                anyhow::bail!("preview model not ready");
+            };
+            return p.transcribe(samples_16k);
         };
         if !auto_needs_parakeet(&t, samples_16k.len()) {
             return Ok(t);
@@ -5625,6 +5633,18 @@ mod seg_tests {
     }
 
     #[test]
+    fn cold_preview_is_retried_instead_of_committing_an_empty_segment() {
+        let en = Arc::new(Mutex::new(None));
+        let mut model = AutoLangStt {
+            ru: Arc::new(Mutex::new(None)),
+            en: en.clone(),
+        };
+        assert!(model.transcribe(&[0.0; 512]).is_err());
+        let _busy = en.lock();
+        assert!(model.transcribe(&[0.0; 512]).is_err());
+    }
+
+    #[test]
     fn busy_russian_preview_is_retried_instead_of_committing_an_empty_segment() {
         let ru = Arc::new(Mutex::new(None));
         let mut model = AutoLangStt {
@@ -6538,7 +6558,7 @@ mod seg_tests {
         )
         .expect("parakeet");
         let expected = english.transcribe(&samples).expect("English transcription");
-        assert!(auto_takes_parakeet("", &expected, samples.len()));
+        assert!(parakeet_auto_final_trusted(&expected));
         let mut preview = AutoLangStt {
             ru: Arc::new(Mutex::new(None)),
             en: Arc::new(Mutex::new(Some(english))),
