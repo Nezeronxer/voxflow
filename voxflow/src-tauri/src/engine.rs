@@ -2425,8 +2425,10 @@ fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>, mut wait: impl FnMut(Dur
         // Первые слова - быстро, длинная фраза - реже; вместе с коротким окном
         // прохода (D-045) это держит работу превью ограниченной, и финал после
         // отпускания клавиши не ждёт модель дольше одного короткого прохода.
-        let active_samples = mono16.len().saturating_sub(sub_start.max(seg_start));
-        let sleep_ms = preview_sleep_ms(tick_ms, active_samples, last_asr_ms);
+        // Waiting in silence must not switch the next phrase to the slower
+        // long-utterance cadence. Charge the previous pass only once.
+        let active_samples = last_speech_end.saturating_sub(sub_start.max(seg_start));
+        let sleep_ms = preview_sleep_ms(tick_ms, active_samples, std::mem::take(&mut last_asr_ms));
         wait(Duration::from_millis(sleep_ms));
         if a.stop.load(Ordering::Acquire) {
             break;
@@ -2453,7 +2455,13 @@ fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>, mut wait: impl FnMut(Dur
                     if !seg_has_speech {
                         // Первый речевой чанк нового сегмента: длина паузы
                         // перед ним решит, начинать ли с него абзац.
-                        cur_seg_first_speech = Some(vad_pos - crate::vad::CHUNK);
+                        let onset = vad_pos - crate::vad::CHUNK;
+                        cur_seg_first_speech = Some(onset);
+                        // A new segment can start seconds after the last cut.
+                        // Long leading silence can make the model return an
+                        // empty draft even when it recognizes the final audio.
+                        // Keep the true onset for paragraph timing.
+                        seg_start = preview_window_start(seg_start, onset);
                     }
                     last_speech_end = vad_pos;
                     seg_has_speech = true;
@@ -5446,6 +5454,10 @@ fn preview_window_end(sub_start: usize, now: usize, last_speech_end: usize) -> u
     (last_speech_end + SEG_TAIL_SAMPLES).clamp(sub_start, now)
 }
 
+fn preview_window_start(previous_cut: usize, speech_onset: usize) -> usize {
+    previous_cut.max(speech_onset.saturating_sub(FINAL_ASR_PAD_SAMPLES))
+}
+
 fn preview_sub_cut(
     sub_start: usize,
     now: usize,
@@ -5719,6 +5731,21 @@ mod seg_tests {
             after / count as f64
         );
         assert!(after < before);
+    }
+
+    #[test]
+    fn long_silence_does_not_consume_the_next_preview_window() {
+        let start = 2 * 16000;
+        let onset = 42 * 16000;
+        let window = preview_window_start(start, onset);
+        assert_eq!(window, onset - FINAL_ASR_PAD_SAMPLES);
+        assert_eq!(preview_window_start(0, 512), 0);
+        assert_eq!(preview_window_start(start, start + 512), start);
+        assert_eq!(
+            preview_sub_cut(window, onset + 16000, onset + 16000, None),
+            None
+        );
+        assert!(gap_starts_paragraph(true, onset - start));
     }
 
     #[test]

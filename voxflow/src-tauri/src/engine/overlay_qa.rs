@@ -12,16 +12,29 @@ pub fn ci_clipboard(text: &str) -> Result<String> {
     Ok(arboard::Clipboard::new()?.get_text()?)
 }
 
+pub const SECOND_PHRASE_MS: usize = 4500;
+
 pub fn replay(
     app: &AppHandle,
     seq: u64,
+    paused: bool,
     mut on_change: impl FnMut(&str, usize) -> Result<()>,
 ) -> Result<String> {
     use crate::{gigaam, vad};
     let dir = std::path::PathBuf::from(std::env::var("VOXFLOW_QA_MODELS")?);
     let model = gigaam::GigaAm::load(&dir, 2)?;
     let detector = vad::SileroVad::load(&dir.join("silero_vad.onnx"))?;
-    let samples = crate::read_wav_mono_16k("tests/synthetic-ru.wav");
+    let mut samples = crate::read_wav_mono_16k("tests/synthetic-ru.wav");
+    if paused {
+        // A quiet take with a real VAD boundary. Reserve enough trailing
+        // silence for the last complete word to appear before Stop.
+        samples.resize(SECOND_PHRASE_MS * 16, 0.0);
+        samples.extend(crate::read_wav_mono_16k("tests/synthetic-second-ru.wav"));
+        samples.resize(samples.len() + 16000, 0.0);
+        for sample in &mut samples {
+            *sample *= 0.125;
+        }
+    }
     let vad = Arc::new(Mutex::new(Some(detector)));
     let buffer = Arc::new(std::sync::Mutex::new(Vec::new()));
     let committed_field = Arc::new(Mutex::new(String::new()));

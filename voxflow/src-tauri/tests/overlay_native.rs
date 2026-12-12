@@ -70,6 +70,15 @@ fn check(app: &AppHandle, results: &Receiver<bool>, text: &str, insert: bool) ->
     Ok(())
 }
 
+fn lexical_words(text: &str) -> Vec<String> {
+    text.split_whitespace()
+        .map(|w| {
+            w.trim_matches(|c: char| !c.is_alphanumeric())
+                .to_lowercase()
+        })
+        .collect()
+}
+
 fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Result<()> {
     ready
         .recv_timeout(Duration::from_secs(25))
@@ -82,6 +91,7 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
         "Длинная фраза с паузой. ".repeat(120) + "Конец.",
         "Короткий итог.".to_string(),
         "Сегодня хорошая погода.".to_string(),
+        "Сегодня хорошая погода. Моя вторая фраза.".to_string(),
     ];
     for (index, text) in cases.iter().enumerate() {
         let seq = index as u64 + 1;
@@ -97,24 +107,35 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
             live_partial_payload("эхо", "", "эхо", seq - 1, None),
         )?;
         check(app, &results, "", false)?;
-        if index == 5 {
-            let mut shown = String::new();
+        if index >= 5 {
+            let paused = index == 6;
+            let mut shown = 0;
             let mut progressed = false;
-            let recognized = replay(app, seq, |words, elapsed| {
+            let mut first_phrase_seen = false;
+            let expected = lexical_words(text);
+            let recognized = replay(app, seq, paused, |words, elapsed| {
                 eprintln!("synthetic speech: at {elapsed}ms displayed {words:?}");
+                let actual = lexical_words(words);
                 ensure!(
-                    text.to_lowercase()
-                        .starts_with(&words.trim_end_matches('.').to_lowercase()),
+                    expected.starts_with(&actual),
                     "transient substitution: {words}"
                 );
+                ensure!(actual.len() >= shown, "speech preview shortened: {words}");
+                first_phrase_seen |= actual.len() == 3 && elapsed < SECOND_PHRASE_MS;
                 check(app, &results, words, false)?;
-                progressed |= !shown.is_empty()
-                    && words.split_whitespace().count() > shown.split_whitespace().count();
-                shown = words.to_string();
+                progressed |= shown > 0 && actual.len() > shown;
+                shown = actual.len();
                 Ok(())
             })?;
             ensure!(recognized == *text, "unexpected final: {recognized}");
             ensure!(progressed, "speech preview did not grow");
+            if paused {
+                ensure!(
+                    first_phrase_seen,
+                    "first phrase missing before next utterance"
+                );
+                ensure!(shown == expected.len(), "last word missing before stop");
+            }
         } else if index != 0 {
             let draft = "Не удаляй текст после паузы";
             app.emit(
@@ -146,6 +167,7 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
             "overlay did not acknowledge the exact text before insertion in case {seq}"
         );
         let elapsed = start.elapsed().as_millis();
+        check(app, &results, text, true)?;
         app.emit(
             "partial",
             json!({"recognized":true,"seq":seq,"text":"старое"}),
