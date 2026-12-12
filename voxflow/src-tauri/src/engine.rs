@@ -2530,6 +2530,12 @@ fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>, mut wait: impl FnMut(Dur
             None
         };
         let t_asr = Instant::now();
+        // A paragraph starts with its first confirmed word, even if the
+        // new segment is still open when the user stops recording.
+        let gap = cur_seg_first_speech
+            .unwrap_or(prev_seg_end)
+            .saturating_sub(prev_seg_end);
+        let paragraph = gap_starts_paragraph(!committed_segs.is_empty(), gap);
         let (committed_raw, volatile_raw) = if let Some(bound) = cut {
             let bound = bound.clamp(seg_start, mono16.len());
             let Ok((t, tail)) = preview_cut_text(gm, &mono16, seg_start, bound, last_speech_end)
@@ -2548,11 +2554,7 @@ fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>, mut wait: impl FnMut(Dur
             if !t.is_empty() {
                 // Длинная пауза перед сегментом -> абзац. Пауза сама по себе
                 // никогда не удаляет предыдущий сегмент.
-                let gap = cur_seg_first_speech
-                    .unwrap_or(prev_seg_end)
-                    .saturating_sub(prev_seg_end);
-                let para = gap_starts_paragraph(!committed_segs.is_empty(), gap);
-                push_dictation_segment(&mut committed_segs, para, t);
+                push_dictation_segment(&mut committed_segs, paragraph, t);
             }
             prev_seg_end = last_speech_end.min(bound);
             seg_start = bound;
@@ -2608,7 +2610,11 @@ fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>, mut wait: impl FnMut(Dur
             let Some(confirmed) = agreement.observe(&volatile_raw) else {
                 continue;
             };
-            confirmed
+            if paragraph {
+                format!("{SEMANTIC_PARAGRAPH_MARKER}{confirmed}")
+            } else {
+                confirmed
+            }
         };
 
         let (committed, volatile, full) = clean_live_partial(
@@ -5390,7 +5396,7 @@ where
             );
             continue;
         }
-        let para = gap_starts_paragraph(!segs.is_empty(), u.gap_before);
+        let para = compacted_gap_starts_paragraph(!segs.is_empty(), u.gap_before);
         push_dictation_segment(&mut segs, para, t);
     }
     Ok(render_segments_for_postprocess(&segs))
@@ -5398,6 +5404,16 @@ where
 
 fn gap_starts_paragraph(has_previous_segment: bool, gap_samples: usize) -> bool {
     has_previous_segment && gap_samples >= PARAGRAPH_GAP_SAMPLES
+}
+
+// The first VAD pass represents a paragraph as exactly eight seconds,
+// including the preserved consonants on both edges. A second VAD pass can
+// classify those edges as speech. Ordinary joins are only 200 ms long.
+fn compacted_gap_starts_paragraph(has_previous_segment: bool, gap_samples: usize) -> bool {
+    gap_starts_paragraph(
+        has_previous_segment,
+        gap_samples.saturating_add(FINAL_ASR_JOIN_LEAD + FINAL_ASR_JOIN_TAIL),
+    )
 }
 
 /// Хвост после конца речи, чтобы не срезать затухание последнего слова.
@@ -6554,6 +6570,18 @@ mod seg_tests {
             true,
             compacted_final_asr_gap(PARAGRAPH_GAP_SAMPLES)
         ));
+    }
+
+    #[test]
+    fn redetecting_speech_at_either_edge_preserves_a_compacted_paragraph() {
+        let silence = PARAGRAPH_GAP_SAMPLES - FINAL_ASR_JOIN_TAIL - FINAL_ASR_JOIN_LEAD;
+        assert!(compacted_gap_starts_paragraph(true, silence));
+        assert!(!compacted_gap_starts_paragraph(false, silence));
+        assert!(!compacted_gap_starts_paragraph(
+            true,
+            FINAL_ASR_JOIN_SAMPLES
+        ));
+        assert!(!gap_starts_paragraph(true, silence)); // raw microphone timing
     }
 
     #[test]
