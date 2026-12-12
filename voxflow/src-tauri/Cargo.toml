@@ -70,3 +70,11 @@ gtk-layer-shell = { version = "0.8.2", features = ["v0_6"] }
 # `test` тестовый exe там падает на старте (STATUS_ENTRYPOINT_NOT_FOUND).
 [target.'cfg(not(windows))'.dev-dependencies]
 tauri = { version = "2", features = ["test"] }
+
+[features]
+overlay-qa = ["tauri/custom-protocol"]
+
+[[test]]
+name = "overlay_native"
+harness = false
+required-features = ["overlay-qa"]

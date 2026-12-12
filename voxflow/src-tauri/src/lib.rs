@@ -1609,3 +1609,32 @@ mod lib_tests {
         );
     }
 }
+
+// The native UI test exercises the same payloads and injector queue as the app.
+// Keep its entry points out of ordinary development and distribution builds.
+#[cfg(feature = "overlay-qa")]
+pub mod overlay_qa {
+    pub use crate::engine::{
+        emit_final_preview, live_partial_payload, show_before_insert, DraftAgreement,
+    };
+
+    /// Replay the same public synthetic fixture in every native webview.
+    pub fn replay(path: &std::path::Path) -> anyhow::Result<(Vec<String>, String)> {
+        use crate::{audio, engine, gigaam, vad};
+        let dir = std::path::PathBuf::from(std::env::var("VOXFLOW_QA_MODELS")?);
+        let mut model = gigaam::GigaAm::load(&dir, 2)?;
+        let mut detector = vad::SileroVad::load(&dir.join("silero_vad.onnx"))?;
+        let samples = super::read_wav_mono_16k(path.to_str().unwrap());
+        anyhow::ensure!(detector.has_speech(&samples, 0.5)?, "no speech");
+        let mut ticks = Vec::new();
+        for end in (3520..samples.len()).step_by(3520).chain([samples.len()]) {
+            ticks.push(model.transcribe(&audio::normalize_for_asr(&samples[..end]).0)?);
+        }
+        let vad = std::sync::Arc::new(parking_lot::Mutex::new(Some(detector)));
+        let trimmed = audio::trim_silence(&audio::normalize_for_asr(&samples).0, 16000);
+        let compact = engine::compact_speech_for_final_asr(&vad, &trimmed);
+        let text = engine::local_transcribe_long(&vad, &compact, &mut |seg| model.transcribe(seg))?;
+        Ok((ticks, text))
+    }
+    pub use crate::inject::{dry_log, inject_keep_clipboard};
+}

@@ -2294,6 +2294,47 @@ fn start_local_partial_loop<T: LocalStt + Send + 'static>(
     });
 }
 
+/// Agree on words across consecutive decodes, ignoring sentence punctuation.
+/// A replacement of words already shown needs one more observation than growth.
+/// Never assemble a sentence from incompatible hypotheses.
+#[derive(Default)]
+pub struct DraftAgreement {
+    older: String,
+    previous: String,
+    shown: String,
+}
+
+fn agreed_words(a: &str, b: &str) -> usize {
+    fn key(word: &str) -> String {
+        word.trim_end_matches(['.', ',', '!', '?', ':', ';'])
+            .to_lowercase()
+    }
+    a.split_whitespace()
+        .zip(b.split_whitespace())
+        .take_while(|(left, right)| left == right || key(left) == key(right))
+        .count()
+}
+
+impl DraftAgreement {
+    pub fn observe(&mut self, current: &str) -> Option<String> {
+        let mut count = agreed_words(current, &self.previous);
+        let already = self.shown.split_whitespace().count();
+        if agreed_words(current, &self.shown) < already {
+            count = count.min(agreed_words(current, &self.older));
+        }
+        self.older = std::mem::replace(&mut self.previous, current.to_owned());
+        if count == 0 || count < already {
+            return None;
+        }
+        let mut rest = current;
+        for word in current.split_whitespace().take(count) {
+            rest = &rest.trim_start()[word.len()..];
+        }
+        self.shown = current[..current.len() - rest.len()].to_owned();
+        Some(self.shown.clone())
+    }
+}
+
 // Normalize the active window, never the growing source buffer. In particular
 // a quiet microphone must reach VAD before the final pass as well.
 fn preview_audio(samples: &[f32]) -> Vec<f32> {
@@ -2351,6 +2392,7 @@ fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>) {
     let preview_only = a.stream_mode == "never";
     let mut sub_start = 0usize;
     let mut sub_texts: Vec<String> = Vec::new();
+    let mut agreement = DraftAgreement::default();
     let mut last_asr_ms = 0u64;
     let mut stats = PreviewLatency::default();
     let mut prev_snap = Instant::now();
@@ -2525,6 +2567,7 @@ fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>) {
             // Do not publish only the previous segments on an empty decode.
             // A temporary sub-window can be retried until the main cut.
             if txt.trim().is_empty() {
+                agreement.observe("");
                 continue;
             }
             let mut volatile = join_partial(&sub_texts.join(" "), txt.trim());
@@ -2536,6 +2579,18 @@ fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>) {
             (render_segments_for_postprocess(&committed_segs), volatile)
         };
         prev_snap = snap;
+        // A VAD boundary is authoritative for the closed segment. Only the
+        // new segment starts over. Sub-cuts retain their context in volatile_raw.
+        let volatile_raw = if cut.is_some() {
+            agreement = DraftAgreement::default();
+            let _ = agreement.observe(&volatile_raw);
+            volatile_raw
+        } else {
+            let Some(confirmed) = agreement.observe(&volatile_raw) else {
+                continue;
+            };
+            confirmed
+        };
 
         let (committed, volatile, full) = clean_live_partial(
             &committed_raw,
@@ -3318,7 +3373,7 @@ impl LiveState {
 /// Финальный ASR не должен слушать длинную тишину: whisper особенно легко
 /// галлюцинирует на хвостах и паузах. Для WAV, который уходит в whisper/cloud,
 /// оставляем только речевые VAD-острова с небольшим запасом по краям.
-fn compact_speech_for_final_asr(
+pub(crate) fn compact_speech_for_final_asr(
     vad: &Arc<Mutex<Option<crate::vad::SileroVad>>>,
     samples: &[f32],
 ) -> Vec<f32> {
@@ -4841,7 +4896,7 @@ fn pick_model_label(
     }
 }
 
-fn live_partial_payload(
+pub fn live_partial_payload(
     text: &str,
     committed: &str,
     volatile: &str,
@@ -4887,13 +4942,13 @@ fn settled_partial_payload(
     })
 }
 
-fn emit_final_preview(app: &AppHandle, text: &str, seq: u64, lang: Option<&'static str>) {
+pub fn emit_final_preview(app: &AppHandle, text: &str, seq: u64, lang: Option<&'static str>) {
     let _ = app.emit("partial", final_preview_payload(text, seq, lang));
 }
 
 // Allow the overlay one paint before injection. A hidden or unresponsive
 // webview must never block dictation. No model or injection lock is held.
-fn show_before_insert(app: &AppHandle, text: &str, seq: u64, lang: Option<&'static str>) {
+pub fn show_before_insert(app: &AppHandle, text: &str, seq: u64, lang: Option<&'static str>) {
     use tauri::Listener;
     let (tx, rx) = std::sync::mpsc::channel();
     let id = app.listen(format!("preview-painted-{seq}"), move |_| {
@@ -5468,6 +5523,37 @@ mod seg_tests {
     use super::*;
 
     const MAX_SEG: usize = 8 * 16000;
+
+    #[test]
+    fn provisional_word_replacement_needs_more_evidence_than_growth() {
+        let mut draft = DraftAgreement::default();
+        for (hypothesis, expected) in [
+            ("Себе", None),
+            ("Сегодня", None),
+            ("Сегодня", Some("Сегодня")),
+            ("Всего дня хорошего.", None),
+            ("Всего дня хорошего.", None),
+            ("Сегодня хорошая погода.", None),
+            ("Сегодня хорошая погода.", Some("Сегодня хорошая погода.")),
+            ("Сегодня плохая погода", None),
+            ("Сегодня плохая погода", None),
+            ("Сегодня плохая погода!", Some("Сегодня плохая погода!")),
+        ] {
+            assert_eq!(draft.observe(hypothesis).as_deref(), expected);
+        }
+    }
+
+    #[test]
+    fn partial_agreement_preserves_spacing_and_allows_english_and_numbers() {
+        let mut draft = DraftAgreement::default();
+        assert_eq!(draft.observe("Test  42.").as_deref(), None);
+        assert_eq!(
+            draft.observe("test  42, готово").as_deref(),
+            Some("test  42,")
+        );
+        assert_eq!(draft.observe("").as_deref(), None);
+        assert_eq!(draft.observe("test 42, готово").as_deref(), None);
+    }
 
     #[test]
     fn busy_russian_preview_is_retried_instead_of_committing_an_empty_segment() {
