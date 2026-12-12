@@ -1559,11 +1559,23 @@ fn start_capture_into(capture: &mut Option<Capture>, ctx: &EngineCtx, latched: b
     }
 }
 
+// With only Parakeet installed, it also handles the final pass directly.
+// An absent Russian model must not trigger the 1.5 s noise gate intended
+// for a present GigaAM model that explicitly returned an empty transcript.
+fn auto_preview_route(russian: bool, english: bool) -> Option<LocalRoute> {
+    match (russian, english) {
+        (true, true) => Some(LocalRoute::Auto),
+        (true, false) => Some(LocalRoute::GigaAm),
+        (false, true) => Some(LocalRoute::Parakeet),
+        (false, false) => None,
+    }
+}
+
 fn maybe_start_partial_loop(capture: &Capture, ctx: &EngineCtx, target_fp: &TargetFingerprint) {
     // Сбрасываем прошлое состояние на всякий случай (новая диктовка = чистый старт).
     *ctx.partial.lock() = None;
 
-    let s = ctx.settings.lock().clone();
+    let mut s = ctx.settings.lock().clone();
     // ГИБРИД (бриф: «локальный мгновенный черновик → точный облачный финал»):
     // если выбран облачный STT и ключ ЕСТЬ (cloud_active), пилюлю НЕ глушим — наоборот,
     // крутим локальный сервер живого черновика, чтобы показать МГНОВЕННЫЙ серый ЧЕРНОВИК в пилюле;
@@ -1595,56 +1607,45 @@ fn maybe_start_partial_loop(capture: &Capture, ctx: &EngineCtx, target_fp: &Targ
     // Сегментная схема: VAD находит паузы; завершённые сегменты фиксируются
     // (committed растёт монотонно по построению), активный сегмент
     // перераспознаётся каждый тик (volatile, серый). По тишине ASR не гоняем.
-    match local_route(&s) {
+    let requested = local_route(&s);
+    let route = if requested == LocalRoute::Auto {
+        // Auto previews never type into the target. An installed model might
+        // still be warming up or processing the previous final.
+        s.stream_mode = "never".into();
+        let russian = resident_model_ready(&ctx.gigaam) || crate::models::gigaam_available();
+        let english = resident_model_ready(&ctx.parakeet)
+            || crate::parakeet::dir_ready(&paths::parakeet_dir());
+        let Some(route) = auto_preview_route(russian, english) else {
+            dbg_log("partial: нет локальной модели для превью");
+            return;
+        };
+        route
+    } else {
+        requested
+    };
+    match route {
         LocalRoute::Auto => {
-            // Модель на диске, но не в памяти (выгружена в простое или занята
-            // финалом прошлой фразы) - петля всё равно стартует: тики пропускаются,
-            // пока `preload_for_dictation` грузит модель (D-053).
-            let gigaam_resident = resident_model_ready(&ctx.gigaam);
-            let english = resident_model_ready(&ctx.parakeet)
-                || crate::parakeet::dir_ready(&paths::parakeet_dir());
-            if !gigaam_resident && !crate::models::gigaam_available() && !english {
-                dbg_log("partial: gigaam не готов — без живого стрима");
-                return;
-            }
-            // Язык решает финал, поэтому в auto превью только в кружке (без
-            // live-вставки): GigaAM, нерусский сегмент перераспознаёт Parakeet.
-            let mut preview_settings = s.clone();
-            preview_settings.stream_mode = "never".into();
-            let tuning = LocalLoopTuning {
-                tick_ms: 220,
-                max_seg_samples: PREVIEW_MAX_SEG_SAMPLES,
-                fixed_lang: Some("ru"),
-                speculative: true,
+            let auto = AutoLangStt {
+                ru: Arc::clone(&ctx.gigaam),
+                en: Arc::clone(&ctx.parakeet),
             };
-            if english {
-                let auto = AutoLangStt {
-                    ru: Arc::clone(&ctx.gigaam),
-                    en: Arc::clone(&ctx.parakeet),
-                };
-                start_local_partial_loop(
-                    capture,
-                    ctx,
-                    &preview_settings,
-                    target_fp,
-                    Arc::new(Mutex::new(Some(auto))),
-                    tuning,
-                );
-            } else {
-                start_local_partial_loop(
-                    capture,
-                    ctx,
-                    &preview_settings,
-                    target_fp,
-                    Arc::clone(&ctx.gigaam),
-                    tuning,
-                );
-            }
+            start_local_partial_loop(
+                capture,
+                ctx,
+                &s,
+                target_fp,
+                Arc::new(Mutex::new(Some(auto))),
+                LocalLoopTuning {
+                    speculative: true,
+                    ..LocalLoopTuning::GIGAAM
+                },
+            );
         }
         LocalRoute::GigaAm => {
-            if !resident_model_ready(&ctx.gigaam) && !crate::models::gigaam_available() {
-                // Модели ещё нет (первый запуск, докачка) — пилюля статична,
-                // предупреждение по-старому отработает финал/гард старта.
+            if requested != LocalRoute::Auto
+                && !resident_model_ready(&ctx.gigaam)
+                && !crate::models::gigaam_available()
+            {
                 dbg_log("partial: gigaam не готов — без живого стрима");
                 return;
             }
@@ -1657,10 +1658,8 @@ fn maybe_start_partial_loop(capture: &Capture, ctx: &EngineCtx, target_fp: &Targ
                 target_fp,
                 Arc::clone(&ctx.gigaam),
                 LocalLoopTuning {
-                    tick_ms: 220,
-                    max_seg_samples: PREVIEW_MAX_SEG_SAMPLES,
-                    fixed_lang: Some("ru"),
-                    speculative: false,
+                    speculative: requested == LocalRoute::Auto,
+                    ..LocalLoopTuning::GIGAAM
                 },
             );
         }
@@ -2212,6 +2211,15 @@ struct LocalLoopTuning {
     speculative: bool,
 }
 
+impl LocalLoopTuning {
+    const GIGAAM: Self = Self {
+        tick_ms: 220,
+        max_seg_samples: PREVIEW_MAX_SEG_SAMPLES,
+        fixed_lang: Some("ru"),
+        speculative: false,
+    };
+}
+
 /// Аргументы петли живых партиалов локального резидентного движка
 /// (GigaAM/Parakeet; CPU, сегментная схема по VAD-паузам).
 struct LocalLoopArgs<T: LocalStt> {
@@ -2279,7 +2287,7 @@ fn start_local_partial_loop<T: LocalStt + Send + 'static>(
     };
     let join = std::thread::Builder::new()
         .name("voxflow-local-partial".into())
-        .spawn(move || local_partial_loop(args))
+        .spawn(move || local_partial_loop(args, std::thread::sleep))
         .ok();
 
     *ctx.partial.lock() = Some(PartialState {
@@ -2294,11 +2302,14 @@ fn start_local_partial_loop<T: LocalStt + Send + 'static>(
     });
 }
 
+#[cfg(feature = "overlay-qa")]
+pub mod overlay_qa;
+
 /// Agree on words across consecutive decodes, ignoring sentence punctuation.
 /// A replacement of words already shown needs one more observation than growth.
 /// Never assemble a sentence from incompatible hypotheses.
 #[derive(Default)]
-pub struct DraftAgreement {
+struct DraftAgreement {
     older: String,
     previous: String,
     shown: String,
@@ -2316,7 +2327,7 @@ fn agreed_words(a: &str, b: &str) -> usize {
 }
 
 impl DraftAgreement {
-    pub fn observe(&mut self, current: &str) -> Option<String> {
+    fn observe(&mut self, current: &str) -> Option<String> {
         let mut count = agreed_words(current, &self.previous);
         let already = self.shown.split_whitespace().count();
         if agreed_words(current, &self.shown) < already {
@@ -2366,7 +2377,7 @@ fn preview_cut_text<T: LocalStt>(
 /// активный сегмент: его текст один раз фиксируется в committed (больше НЕ
 /// переписывается), дальше распознаётся только новый активный кусок. Тишину
 /// не распознаём.
-fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>) {
+fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>, mut wait: impl FnMut(Duration)) {
     const SPEECH_PROB: f32 = 0.35;
     const SETTLED_MS: usize = 3000;
     let tick_ms = a.tuning.tick_ms;
@@ -2416,7 +2427,7 @@ fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>) {
         // отпускания клавиши не ждёт модель дольше одного короткого прохода.
         let active_samples = mono16.len().saturating_sub(sub_start.max(seg_start));
         let sleep_ms = preview_sleep_ms(tick_ms, active_samples, last_asr_ms);
-        std::thread::sleep(Duration::from_millis(sleep_ms));
+        wait(Duration::from_millis(sleep_ms));
         if a.stop.load(Ordering::Acquire) {
             break;
         }
@@ -3373,7 +3384,7 @@ impl LiveState {
 /// Финальный ASR не должен слушать длинную тишину: whisper особенно легко
 /// галлюцинирует на хвостах и паузах. Для WAV, который уходит в whisper/cloud,
 /// оставляем только речевые VAD-острова с небольшим запасом по краям.
-pub(crate) fn compact_speech_for_final_asr(
+fn compact_speech_for_final_asr(
     vad: &Arc<Mutex<Option<crate::vad::SileroVad>>>,
     samples: &[f32],
 ) -> Vec<f32> {
@@ -4948,19 +4959,23 @@ pub fn emit_final_preview(app: &AppHandle, text: &str, seq: u64, lang: Option<&'
 
 // Allow the overlay one paint before injection. A hidden or unresponsive
 // webview must never block dictation. No model or injection lock is held.
-pub fn show_before_insert(app: &AppHandle, text: &str, seq: u64, lang: Option<&'static str>) {
+pub fn show_before_insert(
+    app: &AppHandle,
+    text: &str,
+    seq: u64,
+    lang: Option<&'static str>,
+) -> bool {
     use tauri::Listener;
     let (tx, rx) = std::sync::mpsc::channel();
     let id = app.listen(format!("preview-painted-{seq}"), move |_| {
         let _ = tx.send(());
     });
-    if app
+    let painted = app
         .emit("partial", prepared_partial_payload(text, seq, lang))
         .is_ok()
-    {
-        let _ = rx.recv_timeout(Duration::from_millis(150));
-    }
+        && rx.recv_timeout(Duration::from_millis(150)).is_ok();
     app.unlisten(id);
+    painted
 }
 
 fn prepared_partial_payload(text: &str, seq: u64, lang: Option<&'static str>) -> serde_json::Value {
@@ -5553,6 +5568,16 @@ mod seg_tests {
         );
         assert_eq!(draft.observe("").as_deref(), None);
         assert_eq!(draft.observe("test 42, готово").as_deref(), None);
+    }
+
+    #[test]
+    fn auto_preview_uses_the_installed_engine_even_for_single_words() {
+        assert_eq!(auto_preview_route(false, true), Some(LocalRoute::Parakeet));
+        assert_eq!(auto_preview_route(true, false), Some(LocalRoute::GigaAm));
+        assert_eq!(auto_preview_route(true, true), Some(LocalRoute::Auto));
+        assert_eq!(auto_preview_route(false, false), None);
+        // Keep the rejection of short noise when GigaAM actually ran.
+        assert!(!auto_needs_parakeet("", 16000));
     }
 
     #[test]

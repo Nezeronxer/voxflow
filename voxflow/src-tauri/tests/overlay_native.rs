@@ -1,11 +1,11 @@
 //! Exercise the real packaged overlay in WebView2, WKWebView or WebKitGTK.
-//! Only the last, system-wide paste is simulated in an isolated textarea.
+//! Simulate the last keystroke in an isolated textarea. CI also reads back the OS clipboard.
 use anyhow::{ensure, Context, Result};
 use serde_json::json;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Listener, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use voxflow_lib::overlay_qa::*;
 
 #[tauri::command]
@@ -28,6 +28,14 @@ fn check(app: &AppHandle, results: &Receiver<bool>, text: &str, insert: bool) ->
             const shown = words.map(w => w.textContent).join('');
             let ok = shown === expected && words.every(w => w.getClientRects().length && +getComputedStyle(w).opacity > 0);
             if (insert) {{
+              const viewport = document.querySelector('.aq-text');
+              const last = [...words].reverse().find(w => w.textContent.trim());
+              const view = viewport?.getBoundingClientRect();
+              const word = last?.getBoundingClientRect();
+              ok = ok && !!view && !!word &&
+                word.right > view.left && word.left < view.right &&
+                word.bottom > view.top && word.top < view.bottom &&
+                viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 2;
               const field = document.createElement('textarea');
               document.body.appendChild(field);
               field.setRangeText(expected, 0, 0, 'end');
@@ -55,22 +63,19 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
         .recv_timeout(Duration::from_secs(25))
         .context("overlay startup")?;
     // Synthetic eSpeak NG (ru, rate 145), no microphone or user data.
-    let (ticks, recognized) = replay(std::path::Path::new("tests/synthetic-ru.wav"))?;
-    eprintln!("synthetic speech: ticks={ticks:?}, recognized={recognized:?}");
-    ensure!(
-        recognized.trim_end_matches('.').to_lowercase() == "сегодня хорошая погода",
-        "unexpected speech result"
-    );
     let cases = [
         "Да.".to_string(),
         "Не удаляй текст после паузы.".to_string(),
         "  Вторая строка.\n\nEnglish + русский 42 🙂  ".to_string(),
         "Длинная фраза с паузой. ".repeat(120) + "Конец.",
         "Короткий итог.".to_string(),
-        recognized.clone(),
+        "Сегодня хорошая погода.".to_string(),
     ];
     for (index, text) in cases.iter().enumerate() {
         let seq = index as u64 + 1;
+        if index == 1 {
+            app.emit("error", json!({"message":"Предыдущая запись не удалась"}))?;
+        }
         app.emit(
             "status",
             json!({"status":"recording","seq":seq,"latched":index==1}),
@@ -81,25 +86,23 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
         )?;
         check(app, &results, "", false)?;
         if index == 5 {
-            let mut agreement = DraftAgreement::default();
             let mut shown = String::new();
-            for tick in &ticks {
-                if let Some(words) = agreement.observe(tick) {
-                    ensure!(
-                        recognized
-                            .to_lowercase()
-                            .starts_with(&words.trim_end_matches('.').to_lowercase()),
-                        "transient substitution: {words}"
-                    );
-                    app.emit(
-                        "partial",
-                        live_partial_payload(&words, "", &words, seq, Some("ru")),
-                    )?;
-                    check(app, &results, &words, false)?;
-                    shown = words;
-                }
-            }
-            ensure!(!shown.is_empty(), "no words appeared during speech");
+            let mut progressed = false;
+            let recognized = replay(app, seq, |words, elapsed| {
+                eprintln!("synthetic speech: at {elapsed}ms displayed {words:?}");
+                ensure!(
+                    text.to_lowercase()
+                        .starts_with(&words.trim_end_matches('.').to_lowercase()),
+                    "transient substitution: {words}"
+                );
+                check(app, &results, words, false)?;
+                progressed |= !shown.is_empty()
+                    && words.split_whitespace().count() > shown.split_whitespace().count();
+                shown = words.to_string();
+                Ok(())
+            })?;
+            ensure!(recognized == *text, "unexpected final: {recognized}");
+            ensure!(progressed, "speech preview did not grow");
         } else if index != 0 {
             let draft = "Не удаляй текст после паузы";
             app.emit(
@@ -121,16 +124,12 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
             )?;
             check(app, &results, text, false)?;
         }
-        let (tx, rx) = mpsc::channel();
-        let id = app.listen(format!("preview-painted-{seq}"), move |_| {
-            let _ = tx.send(());
-        });
         let start = Instant::now();
-        show_before_insert(app, text, seq, None);
+        ensure!(
+            show_before_insert(app, text, seq, None),
+            "overlay did not acknowledge the exact text before insertion in case {seq}"
+        );
         let elapsed = start.elapsed().as_millis();
-        rx.recv_timeout(Duration::from_secs(2))
-            .context("no paint confirmation")?;
-        app.unlisten(id);
         app.emit(
             "partial",
             json!({"recognized":true,"seq":seq,"text":"старое"}),
@@ -141,7 +140,15 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
             queue.len() == index + 1 && queue[index] == *text,
             "wrong or duplicated insert"
         );
-        check(app, &results, &queue[index], true)?;
+        let transferred = if std::env::var("VOXFLOW_QA_CLIPBOARD").as_deref() == Ok("1") {
+            let actual = ci_clipboard(&queue[index])?;
+            ensure!(actual == queue[index], "system clipboard mismatch");
+            eprintln!("system clipboard case {seq}: matched");
+            actual
+        } else {
+            queue[index].clone()
+        };
+        check(app, &results, &transferred, true)?;
         emit_final_preview(app, text, seq, None);
         app.emit("status", json!({"status":"idle","seq":seq}))?;
         app.emit("partial", live_partial_payload("эхо", "", "эхо", seq, None))?;

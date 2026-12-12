@@ -142,24 +142,12 @@ jobs:
           npm ci
           npm test
 
-      - name: Prepare app-local Windows runtime for native tests
-        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch'
-        shell: pwsh
-        run: |
-          # The installed application ships the toolchain's own VC and OpenMP
-          # redistributables next to the executable. Match that layout here.
-          $runtime = Join-Path $env:RUNNER_TEMP 'voxflow-windows-runtime'
-          ./script/fetch_windows_runtime.ps1 -RuntimeRoot $runtime
-          $deps = 'voxflow/src-tauri/target/debug/deps'
-          Copy-Item "$runtime/windows-redist/*.dll" -Destination $deps -Force
-          Get-Item "$deps/msvcp140.dll", "$env:SystemRoot/System32/msvcp140.dll" |
-            Select-Object FullName, @{Name='Version';Expression={$_.VersionInfo.FileVersion}}
-
       - name: Native overlay and Russian ASR replay
         if: github.event_name == 'workflow_dispatch'
         working-directory: voxflow
         timeout-minutes: 25
         env:
+          VOXFLOW_QA_CLIPBOARD: "1"
           VOXFLOW_QA_MODELS: ${{ runner.temp }}/voxflow-qa-models
           WEBKIT_DISABLE_DMABUF_RENDERER: "1"
           TAURI_CONFIG: '{"identifier":"com.nezeronxer.voxflow.overlayqa","bundle":{"resources":[]},"app":{"windows":[{"label":"overlay","url":"index.html#/overlay","width":446,"height":218,"focus":false,"visible":true,"alwaysOnTop":true,"decorations":false,"transparent":true}]}}'
@@ -167,10 +155,3 @@ jobs:
           npm run build
           python ../script/overlay_qa_models.py "${{ runner.temp }}/voxflow-qa-models"
           ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}cargo test --locked --manifest-path src-tauri/Cargo.toml --test overlay_native --features overlay-qa
-
-      - name: Report Windows test loader errors
-        if: failure() && runner.os == 'Windows' && github.event_name == 'workflow_dispatch'
-        shell: pwsh
-        run: |
-          Get-WinEvent -FilterHashtable @{LogName='System'; Id=26; StartTime=(Get-Date).AddMinutes(-25)} -ErrorAction SilentlyContinue |
-            Where-Object { $_.Message -match 'overlay_native' } | Select-Object -ExpandProperty Message

@@ -451,6 +451,10 @@ export default function Overlay() {
         // уже показанный partial. Полный сброс делаем только на реальном входе.
         if (newSession || prev !== "recording") {
           endFinalHold();
+          // A previous error can outlive a whole short retry and hide its words.
+          if (noticeTimer.current) clearTimeout(noticeTimer.current);
+          noticeTimer.current = null;
+          setNotice(null);
           setOffline(false);
           setModel(undefined);
           setAi(null);
