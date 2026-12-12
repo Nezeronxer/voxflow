@@ -647,7 +647,7 @@ fn clipboard_retry(mut op: impl FnMut(&mut arboard::Clipboard) -> Result<()>) ->
 }
 
 /// Записать текст в буфер (с ретраями — см. clipboard_retry).
-pub(crate) fn clipboard_set_retry(text: &str) -> Result<()> {
+fn clipboard_set_retry(text: &str) -> Result<()> {
     clipboard_retry(|cb| {
         cb.set_text(text.to_string())
             .map_err(|e| anyhow!("clipboard set: {e}"))

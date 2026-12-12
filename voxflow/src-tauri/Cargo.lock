@@ -5059,6 +5059,7 @@ dependencies = [
  "gtk-layer-shell",
  "hound",
  "log",
+ "objc2",
  "objc2-app-kit",
  "ort",
  "parking_lot",

@@ -1,5 +1,5 @@
 //! Exercise the real packaged overlay in WebView2, WKWebView or WebKitGTK.
-//! Simulate the last keystroke in an isolated textarea. CI also reads back the OS clipboard.
+//! On disposable CI runners, paste into a focused textarea inside the test window.
 use anyhow::{ensure, Context, Result};
 use serde_json::json;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -38,21 +38,16 @@ fn check(app: &AppHandle, results: &Receiver<bool>, text: &str, insert: bool) ->
                 word.right > view.left && word.left < view.right &&
                 word.bottom > view.top && word.top < view.bottom &&
                 viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 2;
-              // The multiline case starts with two words, a blank line and
-              // the next paragraph. TextContent alone misses misplaced words.
+              // TextContent alone misses misplaced words in a paragraph.
               if (expected.includes('\n\n')) {{
+                const count = expected.split('\n\n')[0].trim().split(/\s+/).length;
                 const first = words[0].getClientRects()[0];
-                const lastOnLine = words[1].getClientRects()[0];
-                const next = words[2].getClientRects()[0];
+                const lastOnLine = words[count - 1].getClientRects()[0];
+                const next = words[count].getClientRects()[0];
                 const line = parseFloat(getComputedStyle(viewport).lineHeight);
                 ok = ok && Math.abs(first.top - lastOnLine.top) < 1 &&
                   next.top - first.top >= 2 * line - 1;
               }}
-              const field = document.createElement('textarea');
-              document.body.appendChild(field);
-              field.setRangeText(expected, 0, 0, 'end');
-              ok = ok && field.value === shown;
-              field.remove();
             }}
             window.__TAURI_INTERNALS__.invoke('qa_result', {{ value: ok }});
           }}));
@@ -66,6 +61,91 @@ fn check(app: &AppHandle, results: &Receiver<bool>, text: &str, insert: bool) ->
     ensure!(
         results.recv_timeout(Duration::from_secs(5))?,
         "rendered text mismatch"
+    );
+    Ok(())
+}
+
+// A hosted test must verify a real paste event. A local run must never send
+// keys, change the clipboard, or focus another application.
+fn hosted_paste() -> bool {
+    std::env::var("VOXFLOW_QA_PASTE").as_deref() == Ok("1")
+        && std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+        && std::env::var("RUNNER_ENVIRONMENT").as_deref() == Ok("github-hosted")
+}
+
+fn paste_into_test_field(app: &AppHandle, results: &Receiver<bool>, text: &str) -> Result<()> {
+    ensure!(hosted_paste());
+    let window = app.get_webview_window("overlay").context("overlay")?;
+    window.set_focus()?;
+    window.as_ref().set_focus()?;
+    window.eval(
+        r#"(() => {
+        const field = document.createElement('textarea');
+        field.id = 'qa-target';
+        field.style.cssText = 'position:fixed;left:0;top:0;width:8px;height:8px';
+        document.body.appendChild(field);
+        field.dataset.pastes = '0';
+        field.addEventListener('paste', e => {
+            if (e.isTrusted) field.dataset.pastes = String(Number(field.dataset.pastes) + 1);
+        });
+        const deadline = performance.now() + 2500;
+        function focusField() {
+            field.focus();
+            const value = document.hasFocus() && document.activeElement === field;
+            if (value || performance.now() >= deadline) {
+                window.__TAURI_INTERNALS__.invoke('qa_result', { value });
+            } else requestAnimationFrame(focusField);
+        }
+        requestAnimationFrame(focusField);
+    })()"#,
+    )?;
+    ensure!(
+        results.recv_timeout(Duration::from_secs(5))? && window.is_focused()?,
+        "test field did not acquire focus"
+    );
+    #[cfg(not(target_os = "macos"))]
+    inject_keep_clipboard(text, "clipboard")?;
+    #[cfg(target_os = "macos")]
+    if post_event_allowed() {
+        inject_keep_clipboard(text, "clipboard")?;
+        eprintln!("macOS paste via Cmd+V");
+    } else {
+        // Hosted macOS generally has no Accessibility grant. Use the same
+        // pasteboard worker and invoke Paste on our WKWebView, without
+        // prompting for permission or sending any system-wide keystrokes.
+        set_clipboard_text(text)?;
+        window.with_webview(|webview| {
+            use objc2::{msg_send, runtime::AnyObject};
+            // SAFETY: Tauri supplies a live WKWebView on the main thread.
+            unsafe {
+                let view = &*webview.inner().cast::<AnyObject>();
+                let _: () = msg_send![view, paste: None::<&AnyObject>];
+            }
+        })?;
+        eprintln!("macOS paste via WKWebView");
+    }
+    ensure!(
+        arboard::Clipboard::new()?.get_text()? == text,
+        "system clipboard mismatch"
+    );
+    window.eval(r#"(() => {
+        const field = document.getElementById('qa-target');
+        const deadline = performance.now() + 2500;
+        function verify() {
+            if (!field.value && performance.now() < deadline) {
+                requestAnimationFrame(verify);
+                return;
+            }
+            const shown = Array.from(document.querySelectorAll('.aq-w'), w => w.textContent).join('');
+            const value = field.dataset.pastes === '1' && field.value === shown;
+            field.remove();
+            window.__TAURI_INTERNALS__.invoke('qa_result', { value });
+        }
+        requestAnimationFrame(verify);
+    })()"#)?;
+    ensure!(
+        results.recv_timeout(Duration::from_secs(5))?,
+        "native paste mismatch"
     );
     Ok(())
 }
@@ -92,6 +172,7 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
         "Короткий итог.".to_string(),
         "Сегодня хорошая погода.".to_string(),
         "Сегодня хорошая погода. Моя вторая фраза.".to_string(),
+        "Сегодня хорошая погода.\n\nМоя вторая фраза.".to_string(),
     ];
     for (index, text) in cases.iter().enumerate() {
         let seq = index as u64 + 1;
@@ -108,12 +189,16 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
         )?;
         check(app, &results, "", false)?;
         if index >= 5 {
-            let paused = index == 6;
+            let second_phrase_ms = match index {
+                6 => Some(4500),
+                7 => Some(13300),
+                _ => None,
+            };
             let mut shown = 0;
             let mut progressed = false;
             let mut first_phrase_seen = false;
             let expected = lexical_words(text);
-            let recognized = replay(app, seq, paused, |words, elapsed| {
+            let recognized = replay(app, seq, second_phrase_ms, |words, elapsed| {
                 eprintln!("synthetic speech: at {elapsed}ms displayed {words:?}");
                 let actual = lexical_words(words);
                 ensure!(
@@ -121,7 +206,14 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
                     "transient substitution: {words}"
                 );
                 ensure!(actual.len() >= shown, "speech preview shortened: {words}");
-                first_phrase_seen |= actual.len() == 3 && elapsed < SECOND_PHRASE_MS;
+                first_phrase_seen |=
+                    actual.len() == 3 && second_phrase_ms.is_some_and(|t| elapsed < t);
+                if actual.len() > 3 {
+                    ensure!(
+                        words.contains("\n\n") == text.contains("\n\n"),
+                        "preview paragraph mismatch"
+                    );
+                }
                 check(app, &results, words, false)?;
                 progressed |= shown > 0 && actual.len() > shown;
                 shown = actual.len();
@@ -129,7 +221,7 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
             })?;
             ensure!(recognized == *text, "unexpected final: {recognized}");
             ensure!(progressed, "speech preview did not grow");
-            if paused {
+            if second_phrase_ms.is_some() {
                 ensure!(
                     first_phrase_seen,
                     "first phrase missing before next utterance"
@@ -172,21 +264,19 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
             "partial",
             json!({"recognized":true,"seq":seq,"text":"старое"}),
         )?;
-        inject_keep_clipboard(text, "clipboard")?;
-        let queue = dry_log();
-        ensure!(
-            queue.len() == index + 1 && queue[index] == *text,
-            "wrong or duplicated insert"
-        );
-        let transferred = if std::env::var("VOXFLOW_QA_CLIPBOARD").as_deref() == Ok("1") {
-            let actual = ci_clipboard(&queue[index])?;
-            ensure!(actual == queue[index], "system clipboard mismatch");
-            eprintln!("system clipboard case {seq}: matched");
-            actual
+        if hosted_paste() {
+            paste_into_test_field(app, &results, text)
+                .with_context(|| format!("paste case {seq}"))?;
+            eprintln!("system clipboard case {seq}: matched, native paste matched");
         } else {
-            queue[index].clone()
-        };
-        check(app, &results, &transferred, true)?;
+            inject_keep_clipboard(text, "clipboard")?;
+            let queue = dry_log();
+            ensure!(
+                queue.len() == index + 1 && queue[index] == *text,
+                "wrong or duplicated insert"
+            );
+        }
+        check(app, &results, text, true)?;
         emit_final_preview(app, text, seq, None);
         app.emit("status", json!({"status":"idle","seq":seq}))?;
         app.emit("partial", live_partial_payload("эхо", "", "эхо", seq, None))?;
@@ -201,7 +291,12 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
 
 fn main() {
     // Set before starting *any* workers. Never send input to the user's desktop.
-    std::env::set_var("VOXFLOW_INJECT_DRY", "1");
+    let hosted = hosted_paste();
+    assert!(
+        hosted || std::env::var("VOXFLOW_QA_PASTE").as_deref() != Ok("1"),
+        "native paste requires a disposable GitHub runner"
+    );
+    std::env::set_var("VOXFLOW_INJECT_DRY", if hosted { "0" } else { "1" });
     let (a, b) = mpsc::channel::<()>();
     let (c, d) = mpsc::channel::<bool>();
     tauri::Builder::default()

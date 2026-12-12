@@ -147,7 +147,7 @@ jobs:
         working-directory: voxflow
         timeout-minutes: 25
         env:
-          VOXFLOW_QA_CLIPBOARD: "1"
+          VOXFLOW_QA_PASTE: "1"
           VOXFLOW_QA_MODELS: ${{ runner.temp }}/voxflow-qa-models
           WEBKIT_DISABLE_DMABUF_RENDERER: "1"
           TAURI_CONFIG: '{"identifier":"com.nezeronxer.voxflow.overlayqa","bundle":{"resources":[]},"app":{"windows":[{"label":"overlay","url":"index.html#/overlay","width":446,"height":218,"focus":false,"visible":true,"alwaysOnTop":true,"decorations":false,"transparent":true}]}}'

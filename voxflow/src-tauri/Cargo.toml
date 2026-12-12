@@ -71,6 +71,10 @@ gtk-layer-shell = { version = "0.8.2", features = ["v0_6"] }
 [target.'cfg(not(windows))'.dev-dependencies]
 tauri = { version = "2", features = ["test"] }
 
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# Paste into the QA WKWebView without requiring macOS Accessibility on CI.
+objc2 = "0.6.4"
+
 [features]
 overlay-qa = ["tauri/custom-protocol"]
 

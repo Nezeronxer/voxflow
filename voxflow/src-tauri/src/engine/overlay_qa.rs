@@ -5,19 +5,13 @@ pub use super::{emit_final_preview, live_partial_payload, show_before_insert};
 pub use crate::inject::{dry_log, inject_keep_clipboard};
 use anyhow::{ensure, Result};
 
-/// Only touch the operating system clipboard on a disposable GitHub runner.
-pub fn ci_clipboard(text: &str) -> Result<String> {
-    ensure!(std::env::var("RUNNER_ENVIRONMENT").as_deref() == Ok("github-hosted"));
-    inject::clipboard_set_retry(text)?;
-    Ok(arboard::Clipboard::new()?.get_text()?)
-}
-
-pub const SECOND_PHRASE_MS: usize = 4500;
+#[cfg(target_os = "macos")]
+pub use crate::{inject::set_clipboard_text, macos_permissions::post_event_allowed};
 
 pub fn replay(
     app: &AppHandle,
     seq: u64,
-    paused: bool,
+    second_phrase_ms: Option<usize>,
     mut on_change: impl FnMut(&str, usize) -> Result<()>,
 ) -> Result<String> {
     use crate::{gigaam, vad};
@@ -25,10 +19,10 @@ pub fn replay(
     let model = gigaam::GigaAm::load(&dir, 2)?;
     let detector = vad::SileroVad::load(&dir.join("silero_vad.onnx"))?;
     let mut samples = crate::read_wav_mono_16k("tests/synthetic-ru.wav");
-    if paused {
+    if let Some(second) = second_phrase_ms {
         // A quiet take with a real VAD boundary. Reserve enough trailing
         // silence for the last complete word to appear before Stop.
-        samples.resize(SECOND_PHRASE_MS * 16, 0.0);
+        samples.resize(second * 16, 0.0);
         samples.extend(crate::read_wav_mono_16k("tests/synthetic-second-ru.wav"));
         samples.resize(samples.len() + 16000, 0.0);
         for sample in &mut samples {
@@ -103,5 +97,6 @@ pub fn replay(
     let mut model = model_slot.lock().take().unwrap();
     let (_, compact, _) = prepare_final_audio(&vad, &samples);
     ensure!(!compact.is_empty(), "VAD lost the utterance");
-    local_transcribe_long(&vad, &compact, &mut |seg| model.transcribe(seg))
+    let raw = local_transcribe_long(&vad, &compact, &mut |seg| model.transcribe(seg))?;
+    Ok(clean_live_text(&raw, &Settings::default(), &[], &[], &[]))
 }
