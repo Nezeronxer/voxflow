@@ -145,7 +145,7 @@ test("live preview survives transcribing and word updates bypass React state", (
   assert.match(overlaySource, /el\.style\.transform = `scaleY/);
   assert.match(overlaySource, /seq\?: number/);
   assert.match(overlaySource, /p\?\.latched === true/);
-  assert.match(overlaySource, /if \(seq > currentSeqRef\.current\) currentSeqRef\.current = seq/);
+  assert.match(overlaySource, /if \(seq < currentSeqRef\.current\) return;\s*newSession = seq > currentSeqRef\.current;\s*currentSeqRef\.current = seq/);
 });
 
 test("double-tap latch is the same one-line capsule with plain text", () => {

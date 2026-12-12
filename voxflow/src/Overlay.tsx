@@ -17,6 +17,7 @@
 // без setState на кадр (60 fps).
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { emit } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { cursorPosition, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
 import { getSettings, IS_TAURI_RUNTIME, subscribe } from "./api";
@@ -59,6 +60,8 @@ type PartialWithLang = PartialEvent & {
   lang?: DetectedLang;
   final?: boolean;
   settled?: boolean;
+  prepared?: boolean;
+  recognized?: boolean;
   processed?: boolean;
 };
 // "status": legacy-строка ЛИБО атомарный объект. seq отсекает late partial
@@ -156,6 +159,7 @@ export default function Overlay() {
   const textRef = useRef("");
   const committedLenRef = useRef(0);
   const tokensRef = useRef<string[]>([]);
+  const preparedSeqRef = useRef(-1);
   const wordsHostRef = useRef<HTMLSpanElement | null>(null);
   const hasPreviewRef = useRef(false);
   const [hasPreview, setHasPreview] = useState(false);
@@ -194,8 +198,8 @@ export default function Overlay() {
   const reducedMotionRef = useRef(false);
 
   // Перерисовать поток слов в DOM напрямую (без React-рендера на каждый partial).
-  // Совпавшие слова остаются теми же узлами — не мигают; с первого отличия
-  // хвост пересоздаётся, и новые span'ы всплывают CSS-анимацией.
+  // Исправления обновляют существующие узлы без повторной анимации.
+  // Проявляются только новые слова во время записи.
   const paintWords = () => {
     const tokens = wordTokens(textRef.current);
     const host = wordsHostRef.current;
@@ -204,21 +208,27 @@ export default function Overlay() {
         sharedWordPrefix(tokensRef.current, tokens),
         host.childNodes.length,
       );
-      while (host.childNodes.length > same) host.lastChild?.remove();
+      const animate = statusRef.current === "recording" && same === host.childNodes.length;
+      while (host.childNodes.length > tokens.length) host.lastChild?.remove();
       let offset = 0;
       tokens.forEach((token, idx) => {
         const cls =
           "aq-w " + (offset < committedLenRef.current ? "committed" : "volatile");
         offset += Array.from(token).length;
-        if (idx < same) {
+        if (idx < host.childNodes.length) {
           const el = host.childNodes[idx] as HTMLSpanElement;
+          if (!animate || idx >= same || offset <= committedLenRef.current) el.style.animation = "none";
           if (el.textContent !== token) el.textContent = token;
           if (el.className !== cls) el.className = cls;
           return;
         }
         const el = document.createElement("span");
         el.className = cls;
-        el.style.animationDelay = `${wordRevealDelay(idx, same)}ms`;
+        if (animate && offset > committedLenRef.current) {
+          el.style.animationDelay = `${wordRevealDelay(idx, same)}ms`;
+        } else {
+          el.style.animation = "none";
+        }
         el.textContent = token;
         host.appendChild(el);
       });
@@ -421,9 +431,12 @@ export default function Overlay() {
       const p = e.payload;
       const v = typeof p === "string" ? p : p?.status;
       if (v !== "recording" && v !== "transcribing" && v !== "idle") return;
+      let newSession = false;
       if (typeof p === "object" && p !== null && Number.isFinite(p.seq)) {
         const seq = p.seq as number;
-        if (seq > currentSeqRef.current) currentSeqRef.current = seq;
+        if (seq < currentSeqRef.current) return;
+        newSession = seq > currentSeqRef.current;
+        currentSeqRef.current = seq;
         if (seq > levelSeqRef.current) levelSeqRef.current = seq;
       }
       if (v === "recording" && typeof p === "object" && p?.latched === true) {
@@ -436,7 +449,7 @@ export default function Overlay() {
       if (v === "recording") {
         // Повторный status=recording внутри одной диктовки не имеет права стирать
         // уже показанный partial. Полный сброс делаем только на реальном входе.
-        if (prev !== "recording") {
+        if (newSession || prev !== "recording") {
           endFinalHold();
           setOffline(false);
           setModel(undefined);
@@ -468,15 +481,26 @@ export default function Overlay() {
         currentSeqRef.current,
         finalSeqRef.current,
         e.payload,
+        textRef.current,
+        preparedSeqRef.current,
       );
       currentSeqRef.current = resolved.currentSeq;
       finalSeqRef.current = resolved.finalSeq;
       const preview = resolved.preview;
       if (preview == null) return;
+      if (e.payload.prepared && e.payload.seq != null) {
+        const seq = e.payload.seq;
+        preparedSeqRef.current = seq;
+        // The first frame lays out and scrolls the words. Acknowledge only
+        // after that frame has had a chance to paint, even for unchanged text.
+        if (IS_TAURI_RUNTIME) requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (alive && currentSeqRef.current === seq && wordsHostRef.current?.textContent === preview.text) {
+            void emit(`preview-painted-${seq}`).catch(() => {});
+          }
+        }));
+      }
       if (preview.isFinal) {
         showText(preview.text, preview.committedLen);
-        stopScrollRaf();
-        if (scrollRef.current) scrollRef.current.scrollTop = 0;
         finalHoldRef.current = true;
         setFinalHold(true);
         if (finalHoldTimer.current) clearTimeout(finalHoldTimer.current);
@@ -562,7 +586,7 @@ export default function Overlay() {
   const mode: PillMode =
     notice != null
       ? "notice"
-      : latchNotice != null
+      : latchNotice != null && !hasPreview
         ? "latch"
         : previewPillMode(status, hasPreview, finalHold);
   // Метка «GigaAM · ИИ gemma4:e2b» живёт только во время диктовки.
