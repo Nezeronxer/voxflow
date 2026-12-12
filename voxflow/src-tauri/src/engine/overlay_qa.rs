@@ -88,8 +88,7 @@ pub fn replay(
     });
     result?;
     let mut model = model_slot.lock().take().unwrap();
-    let trimmed = audio::trim_silence(&preview_audio(&samples), 16000);
-    let compact = compact_speech_for_final_asr(&vad, &trimmed);
+    let (_, compact, _) = prepare_final_audio(&vad, &samples);
     ensure!(!compact.is_empty(), "VAD lost the utterance");
     local_transcribe_long(&vad, &compact, &mut |seg| model.transcribe(seg))
 }

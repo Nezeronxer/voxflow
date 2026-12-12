@@ -152,9 +152,8 @@ export default function Overlay() {
   const [ai, setAi] = useState<OverlayAi | null>(null);
 
   // Поток ПО СЛОВАМ: partial-тики приходят раз в 220–420 мс целыми кусками, и
-  // распознавание переписывает хвост. Общий префикс слов остаётся на месте,
-  // изменившиеся и новые слова вставляются span'ами и всплывают CSS-анимацией
-  // (.aq-w). textRef/committedLenRef — последний partial; committedLen — граница
+  // распознавание переписывает хвост. Изменения обновляют слова на месте,
+  // анимация применяется к новым словам. committedLen — граница
   // «стабильно/изменчиво» в символах (белое/серое).
   const textRef = useRef("");
   const committedLenRef = useRef(0);
@@ -584,11 +583,15 @@ export default function Overlay() {
     };
   }, []);
 
-  // Режим пилюли. notice поверх всего (запись при отсутствии модели не стартует,
-  // но юзера надо уведомить). stream — идёт запись И уже есть проявленный текст
-  // или пришёл короткий финальный preview во время transcribing.
+  // A quiet-mic warning can arrive between recognition and paste. Keep the
+  // transcript mounted and put the warning above it, including on short retries.
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (notice && hasPreview && scroller) scroller.scrollTop = scroller.scrollHeight;
+  }, [notice, hasPreview]);
+
   const mode: PillMode =
-    notice != null
+    notice != null && !hasPreview
       ? "notice"
       : latchNotice != null && !hasPreview
         ? "latch"
@@ -927,9 +930,12 @@ export default function Overlay() {
                 <span key={i} className="aq-bar" ref={barRef(i)} />
               ))}
             </span>
-            <div className="aq-text" ref={scrollRef}>
-              {/* Слова пишет paintWords напрямую; React детей не рендерит. */}
-              <span ref={attachWordsHost} />
+            <div className="aq-transcript">
+              {notice && <span className="aq-stream-warning" role="status" title={notice}>{notice}</span>}
+              <div className="aq-text" ref={scrollRef}>
+                {/* Слова пишет paintWords напрямую; React детей не рендерит. */}
+                <span ref={attachWordsHost} />
+              </div>
             </div>
           </>
         ) : null}

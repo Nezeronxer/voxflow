@@ -32,6 +32,8 @@ fn check(app: &AppHandle, results: &Receiver<bool>, text: &str, insert: bool) ->
               const last = [...words].reverse().find(w => w.textContent.trim());
               const view = viewport?.getBoundingClientRect();
               const word = last?.getBoundingClientRect();
+              const warning = document.querySelector('.aq-stream-warning')?.getBoundingClientRect();
+              if (warning) ok = ok && !!view && warning.height > 0 && warning.bottom <= view.top + 1;
               ok = ok && !!view && !!word &&
                 word.right > view.left && word.left < view.right &&
                 word.bottom > view.top && word.top < view.bottom &&
@@ -117,6 +119,10 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
             check(app, &results, draft, false)?;
         }
         app.emit("status", json!({"status":"transcribing","seq":seq}))?;
+        if index == 3 {
+            app.emit("error", json!({"message":"Микрофон очень тихий — поднимите уровень записи в настройках звука"}))?;
+            check(app, &results, "Не удаляй текст после паузы", false)?;
+        }
         if index == 2 {
             app.emit(
                 "partial",

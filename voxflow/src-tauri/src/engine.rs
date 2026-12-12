@@ -3381,6 +3381,18 @@ impl LiveState {
     }
 }
 
+/// Keep the final recognition input identical in the app, native replay and
+/// CLI. Normalization must happen before either silence detector.
+pub(crate) fn prepare_final_audio(
+    vad: &Arc<Mutex<Option<crate::vad::SileroVad>>>,
+    raw16: &[f32],
+) -> (Vec<f32>, Vec<f32>, audio::InputGain) {
+    let (normalized, gain) = audio::normalize_for_asr(raw16);
+    let trimmed = audio::trim_silence(&normalized, 16000);
+    let compact = compact_speech_for_final_asr(vad, &trimmed);
+    (trimmed, compact, gain)
+}
+
 /// Финальный ASR не должен слушать длинную тишину: whisper особенно легко
 /// галлюцинирует на хвостах и паузах. Для WAV, который уходит в whisper/cloud,
 /// оставляем только речевые VAD-острова с небольшим запасом по краям.
@@ -3482,29 +3494,33 @@ fn compact_speech_for_final_asr(
 }
 
 const FINAL_ASR_PAD_SAMPLES: usize = 4800;
-const FINAL_ASR_JOIN_SILENCE_SAMPLES: usize = 3200;
+const FINAL_ASR_JOIN_SAMPLES: usize = 200 * 16;
+const FINAL_ASR_JOIN_TAIL: usize = 2 * crate::vad::CHUNK; // 64 ms
+const FINAL_ASR_JOIN_LEAD: usize = 4 * crate::vad::CHUNK; // 128 ms
 const LOCAL_ASR_SIL_SPLIT_SAMPLES: usize = 600 * 16;
 
 fn stitch_final_asr_spans(samples: &[f32], spans: &[(usize, usize)]) -> Vec<f32> {
     let kept: usize = spans.iter().map(|(s, e)| e.saturating_sub(*s)).sum();
     let joins: usize = spans
         .windows(2)
-        .map(|pair| compacted_final_asr_join_silence(pair[1].0.saturating_sub(pair[0].1)))
+        .map(|pair| compacted_final_asr_gap(pair[1].0.saturating_sub(pair[0].1)))
         .sum();
     let mut out = Vec::with_capacity(kept + FINAL_ASR_PAD_SAMPLES * 2 + joins);
     let mut previous_end: Option<usize> = None;
     for (idx, &(speech_start, speech_end)) in spans.iter().enumerate() {
-        if idx > 0 {
-            let original_gap = previous_end
-                .map(|prev| speech_start.saturating_sub(prev))
-                .unwrap_or(0);
-            let join_silence = compacted_final_asr_join_silence(original_gap);
-            out.extend(std::iter::repeat_n(0.0, join_silence));
+        if let Some(prev) = previous_end {
+            // VAD can mark quiet consonants as silence. Replacing the whole
+            // gap with zeros changed «вставь» to «ставь» even though the
+            // preview heard it correctly. Keep both edges INSIDE the pause
+            // budget, so a short join cannot trip the 600 ms segment split.
+            let gap = &samples[prev..speech_start];
+            let budget = compacted_final_asr_gap(gap.len()).min(gap.len());
+            let tail = FINAL_ASR_JOIN_TAIL.min(budget);
+            let lead = FINAL_ASR_JOIN_LEAD.min(budget - tail);
+            out.extend_from_slice(&gap[..tail]);
+            out.extend(std::iter::repeat_n(0.0, budget - tail - lead));
+            out.extend_from_slice(&gap[gap.len() - lead..]);
         }
-        // Padding is only needed at the outer recording edges. Keeping 300 ms
-        // on both sides of every internal island turned a 200 ms compacted join
-        // into 800 ms, tripping the 600 ms segment splitter and producing
-        // artificial word fragments such as «вок» + «зал».
         let start = if idx == 0 {
             speech_start.saturating_sub(FINAL_ASR_PAD_SAMPLES)
         } else {
@@ -3521,14 +3537,14 @@ fn stitch_final_asr_spans(samples: &[f32], spans: &[(usize, usize)]) -> Vec<f32>
     out
 }
 
-fn compacted_final_asr_join_silence(gap_between_speech_spans: usize) -> usize {
+fn compacted_final_asr_gap(gap_between_speech_spans: usize) -> usize {
     // Keep the paragraph signal but do not copy arbitrarily long silence into
     // final ASR. Shorter pauses become a 200 ms join, safely below the local
     // 600 ms segment boundary.
     if gap_between_speech_spans >= PARAGRAPH_GAP_SAMPLES {
         PARAGRAPH_GAP_SAMPLES
     } else {
-        FINAL_ASR_JOIN_SILENCE_SAMPLES
+        FINAL_ASR_JOIN_SAMPLES
     }
 }
 
@@ -3899,15 +3915,13 @@ fn process_utterance(
     // Тихий микрофон — главная причина «съеденных» диктовок: пока уровень речи
     // был ниже порога обрезки, от тридцати секунд доезжал один громкий слог.
     // Поднимаем уровень ДО того, как за буфер возьмутся trim_silence, VAD и ASR.
-    let (mono16, gain) = audio::normalize_for_asr(&raw16);
-    let trimmed = audio::trim_silence(&mono16, 16000);
-    let speech_trimmed = compact_speech_for_final_asr(&ctx.vad_final, &trimmed);
+    let (trimmed, speech_trimmed, gain) = prepare_final_audio(&ctx.vad_final, &raw16);
     let pre_ms = t_pre.elapsed().as_millis() as u64;
     let capture_ms = samples.len().saturating_mul(1000) as u64 / rate.max(1) as u64;
     dbg_log(&format!(
         "финал: audio raw={}мс mono={}мс trimmed={}мс speech={}мс level={:.4} gain=×{:.1}",
         capture_ms,
-        mono16.len().saturating_mul(1000) as u64 / 16000,
+        raw16.len().saturating_mul(1000) as u64 / 16000,
         trimmed.len().saturating_mul(1000) as u64 / 16000,
         speech_trimmed.len().saturating_mul(1000) as u64 / 16000,
         gain.speech_level,
@@ -4973,7 +4987,8 @@ pub fn show_before_insert(
     let painted = app
         .emit("partial", prepared_partial_payload(text, seq, lang))
         .is_ok()
-        && rx.recv_timeout(Duration::from_millis(150)).is_ok();
+        // The first native resize can take more than 150 ms on a cold WebView.
+        && rx.recv_timeout(Duration::from_millis(300)).is_ok();
     app.unlisten(id);
     painted
 }
@@ -6501,35 +6516,67 @@ mod seg_tests {
     #[test]
     fn compacted_final_audio_keeps_paragraph_gap_reachable() {
         assert_eq!(
-            compacted_final_asr_join_silence(PARAGRAPH_GAP_SAMPLES),
+            compacted_final_asr_gap(PARAGRAPH_GAP_SAMPLES),
             PARAGRAPH_GAP_SAMPLES
         );
         assert_eq!(
-            compacted_final_asr_join_silence(PARAGRAPH_GAP_SAMPLES - 1),
-            FINAL_ASR_JOIN_SILENCE_SAMPLES
+            compacted_final_asr_gap(PARAGRAPH_GAP_SAMPLES - 1),
+            FINAL_ASR_JOIN_SAMPLES
         );
         assert!(gap_starts_paragraph(
             true,
-            compacted_final_asr_join_silence(PARAGRAPH_GAP_SAMPLES)
+            compacted_final_asr_gap(PARAGRAPH_GAP_SAMPLES)
         ));
     }
 
     #[test]
     fn compacted_word_fragments_reach_one_local_asr_segment() {
-        let samples = vec![1.0_f32; 40_000];
+        let mut samples = vec![1.0_f32; 40_000];
         let spans = [(4_800, 9_600), (20_000, 24_800)];
+        samples[9_600..20_000].fill(0.0);
 
         let stitched = stitch_final_asr_spans(&samples, &spans);
         let join_start = 9_600;
-        let join_end = join_start + FINAL_ASR_JOIN_SILENCE_SAMPLES;
+        let join_end = join_start + FINAL_ASR_JOIN_SAMPLES;
 
         assert!(stitched[join_start..join_end]
             .iter()
             .all(|sample| *sample == 0.0));
         assert_eq!(stitched[join_end], 1.0);
-        assert!(!local_asr_gap_starts_segment(
-            FINAL_ASR_JOIN_SILENCE_SAMPLES
-        ));
+        assert!(!local_asr_gap_starts_segment(FINAL_ASR_JOIN_SAMPLES));
+    }
+
+    #[test]
+    fn final_pause_keeps_quiet_consonants_without_extending_or_repeating_audio() {
+        for gap in [600 * 16, 2 * 16000, PARAGRAPH_GAP_SAMPLES + 16000] {
+            let left = 16000;
+            let right = left + gap;
+            let mut input = vec![1.0; right + 16000];
+            // Distinct samples at both boundaries expose a shifted or repeated edge.
+            input[left..right].fill(0.5);
+            input[left..left + FINAL_ASR_JOIN_TAIL].fill(0.001);
+            input[right - FINAL_ASR_JOIN_LEAD..right].fill(-0.002);
+            let stitched = stitch_final_asr_spans(&input, &[(0, left), (right, input.len())]);
+            let budget = compacted_final_asr_gap(gap);
+            assert_eq!(stitched.len(), 32000 + budget);
+            assert_eq!(
+                &stitched[..left + FINAL_ASR_JOIN_TAIL],
+                &input[..left + FINAL_ASR_JOIN_TAIL]
+            );
+            assert_eq!(
+                &stitched[left + budget - FINAL_ASR_JOIN_LEAD..],
+                &input[right - FINAL_ASR_JOIN_LEAD..]
+            );
+            assert!(
+                stitched[left + FINAL_ASR_JOIN_TAIL..left + budget - FINAL_ASR_JOIN_LEAD]
+                    .iter()
+                    .all(|&x| x == 0.0)
+            );
+            assert_eq!(
+                local_asr_gap_starts_segment(budget),
+                gap >= PARAGRAPH_GAP_SAMPLES
+            );
+        }
     }
 
     fn live_state_with_draft(mode: &str, draft: &str) -> LiveState {
