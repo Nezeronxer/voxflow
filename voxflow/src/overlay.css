@@ -331,10 +331,10 @@
 .aq-text::-webkit-scrollbar {
   display: none;
 }
-/* Новое или переписанное слово проявляется (только компосит), совпавший префикс
-   не трогается. inline-block - чтобы работал сдвиг transform. */
+/* Keep newlines and wrapping in the paragraph's line boxes. An inline-block
+   containing a trailing newline raises its word above the rest of the line. */
 .aq-w {
-  display: inline-block;
+  display: inline;
   animation: aq-w-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
   transition: color 200ms ease-out;
 }
@@ -345,14 +345,8 @@
   color: #c3c3cd;
 }
 @keyframes aq-w-in {
-  from {
-    opacity: 0.9;
-    transform: translateY(1px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+  from { opacity: 0.9; }
+  to { opacity: 1; }
 }
 
 /* ---------- Текст latch / notice ---------- */

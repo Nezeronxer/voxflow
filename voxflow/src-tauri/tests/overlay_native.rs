@@ -38,6 +38,16 @@ fn check(app: &AppHandle, results: &Receiver<bool>, text: &str, insert: bool) ->
                 word.right > view.left && word.left < view.right &&
                 word.bottom > view.top && word.top < view.bottom &&
                 viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 2;
+              // The multiline case starts with two words, a blank line and
+              // the next paragraph. TextContent alone misses misplaced words.
+              if (expected.includes('\n\n')) {{
+                const first = words[0].getClientRects()[0];
+                const lastOnLine = words[1].getClientRects()[0];
+                const next = words[2].getClientRects()[0];
+                const line = parseFloat(getComputedStyle(viewport).lineHeight);
+                ok = ok && Math.abs(first.top - lastOnLine.top) < 1 &&
+                  next.top - first.top >= 2 * line - 1;
+              }}
               const field = document.createElement('textarea');
               document.body.appendChild(field);
               field.setRangeText(expected, 0, 0, 'end');
