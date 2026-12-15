@@ -1,11 +1,11 @@
 ﻿; ============================================================================
-;  VoxFlow — per-user neon-dark installer
+;  VoxFlow — per-user Windows installer
 ;  Inno Setup 6.7 script. IMPORTANT: build the packaged Tauri exe first.
 ;    cd voxflow
 ;    npm run tauri -- build --no-bundle
 ;  Then compile with:
 ;    "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\VoxFlow.iss
-;  Output: installer\Output\VoxFlow-Setup-2.0.9.exe
+;  Output: installer\Output\VoxFlow-Setup-3.0.0.exe
 ;
 ;  Do NOT compile this installer after a plain `cargo build --release`: that
 ;  Tauri binary stays in dev mode and opens http://localhost:1420 in WebView2.
@@ -55,12 +55,11 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 
 ; --- Branding / wizard look ---
-; Иконка setup.exe = отдельная яркая installer-иконка:
-; installer\assets\build_setup_icon.py -> assets\voxflow-setup.ico.
 SetupIconFile=assets\voxflow-setup.ico
-WizardStyle=modern
-WizardImageFile=assets\wizard-banner-164.bmp,assets\wizard-banner-246.bmp,assets\wizard-banner-328.bmp,assets\wizard-banner-459.bmp
-WizardSmallImageFile=assets\wizard-small-55.bmp,assets\wizard-small-83.bmp,assets\wizard-small-110.bmp,assets\wizard-small-138.bmp
+WizardStyle=modern dark polar hidebevels includetitlebar
+WizardBackImageFile=assets\wizard-back.png
+WizardImageFile=assets\wizard-banner.png
+WizardSmallImageFile=assets\wizard-small.png
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -79,8 +78,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 ; encryption is enabled in a future release; nocompression avoids useless work
 ; on the already-compressed signed bootstrapper.
 Source: "..\voxflow\src-tauri\resources\windows-prerequisites\MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy noencryption nocompression
-; The wizard extracts this bitmap during InitializeWizard, so it must also stay
-; ahead of the large solid-compressed application payload.
+Source: "assets\folder.png"; Flags: dontcopy noencryption
 Source: "assets\progress-grad.bmp"; Flags: dontcopy noencryption
 ; Main executable.
 Source: "{#SrcDir}\voxflow.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -113,6 +111,27 @@ Root: HKCU; Subkey: "Software\VoxFlow"; ValueType: string; ValueName: "Publisher
 ; запускаем (см. ShouldRelaunch).
 Filename: "{app}\voxflow.exe"; Description: "{cm:LaunchProgram,VoxFlow}"; Flags: nowait postinstall; Check: ShouldRelaunch
 
+[Messages]
+russian.WelcomeLabel1=Установка VoxFlow
+russian.WelcomeLabel2=Диктуйте текст прямо в приложении, в котором работаете.%n%nVoxFlow {#AppVersion} будет доступен только в вашей учётной записи Windows.
+russian.ClickNext=Нажмите «Далее», чтобы продолжить.
+russian.WizardSelectDir=Папка установки
+russian.SelectDirDesc=Выберите, где хранить файлы VoxFlow.
+russian.SelectDirLabel3=VoxFlow будет установлен в эту папку
+russian.SelectDirBrowseLabel=Чтобы изменить путь, нажмите «Обзор».
+russian.WizardSelectTasks=Ярлык на рабочем столе
+russian.SelectTasksDesc=VoxFlow можно открыть из меню «Пуск».
+russian.SelectTasksLabel2=Как ещё вы хотите запускать VoxFlow?
+russian.WizardReady=Всё готово
+russian.ReadyLabel1=Проверьте параметры установки VoxFlow.
+russian.ReadyLabel2a=Нажмите «Установить» или вернитесь назад, чтобы изменить параметры.
+russian.FinishedHeadingLabel=VoxFlow установлен
+russian.FinishedLabel=Откройте VoxFlow сейчас или позже из меню «Пуск».
+russian.ClickFinish=Нажмите «Завершить», чтобы закрыть окно.
+english.WelcomeLabel1=Install VoxFlow
+english.WelcomeLabel2=Dictate directly into the app you are using.%n%nVoxFlow {#AppVersion} will be installed for your Windows account only.
+english.ClickNext=Click Next to continue.
+
 [CustomMessages]
 english.CreateDesktopIcon=Create a desktop shortcut
 russian.CreateDesktopIcon=Создать ярлык на рабочем столе
@@ -124,25 +143,16 @@ english.WebView2StillMissing=Microsoft WebView2 Runtime was not detected after i
 russian.WebView2StillMissing=Microsoft WebView2 Runtime не обнаружен после установки. VoxFlow не установлен.
 
 ; ============================================================================
-;  [Code] — dark-neon recolor + custom cyan->magenta gradient progress bar.
-;  Pure Inno; no third-party DLLs / .vsf. Optional WizardForm members are
-;  guarded so a missing one cannot crash Pascal Script at runtime.
-; ============================================================================
 [Code]
 const
-  clBase      = $000F0A0A;   { #0A0A0F  base background        }
-  clPanel     = $00181111;   { #111118  inset panel/field      }
-  clText      = $00F7F5F5;   { #F5F5F7  primary text           }
-  clSecondary = $00998A8A;   { #8A8A99  secondary text         }
-  clDivider   = $00281E1E;   { #1E1E28  divider                }
-  clCyan      = $00FFE500;   { #00E5FF  neon cyan accent        }
-  clMagenta   = $00D62BFF;   { #FF2BD6  neon magenta            }
+  clPanel = $00332215;
+  clCyan = $00F6E362;
   WebView2ClientKey = 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
 
 var
   ProgTrack: TPanel;       { fixed-size dark track            }
   ProgClip:  TPanel;       { grows L->R, clips the gradient   }
-  ProgGrad:  TBitmapImage; { full-width cyan->magenta bitmap  }
+  ProgGrad:  TBitmapImage; { full-width cyan to blue bitmap  }
 
 { VISIBILITY GUARD — per-user app must NOT be installed elevated.
   This is a PER-USER install (PrivilegesRequired=lowest): the uninstall entry is
@@ -249,35 +259,7 @@ begin
   Result := CustomMessage('WebView2StillMissing');
 end;
 
-{ Recolor a single notebook page to the neon base (guarded). }
-procedure ColorPage(Page: TNewNotebookPage);
-begin
-  if Page <> nil then
-    Page.Color := clBase;
-end;
-
-{ Recolor every wizard page background to the neon base.
-  NOTE: TNewNotebook (Outer/InnerNotebook) does NOT expose Color in Pascal
-  Script — only the individual TNewNotebookPage pages do, so we color those. }
-procedure RecolorPages;
-begin
-  ColorPage(WizardForm.WelcomePage);
-  ColorPage(WizardForm.InnerPage);
-  ColorPage(WizardForm.FinishedPage);
-  ColorPage(WizardForm.LicensePage);
-  ColorPage(WizardForm.PasswordPage);
-  ColorPage(WizardForm.InfoBeforePage);
-  ColorPage(WizardForm.SelectDirPage);
-  ColorPage(WizardForm.SelectComponentsPage);
-  ColorPage(WizardForm.SelectProgramGroupPage);
-  ColorPage(WizardForm.SelectTasksPage);
-  ColorPage(WizardForm.ReadyPage);
-  ColorPage(WizardForm.PreparingPage);
-  ColorPage(WizardForm.InstallingPage);
-  ColorPage(WizardForm.InfoAfterPage);
-end;
-
-{ Build the custom neon gradient progress bar over the native gauge. }
+{ Build the custom gradient progress bar over the native gauge. }
 procedure BuildProgressBar;
 var
   GaugeParent: TWinControl;
@@ -313,10 +295,10 @@ begin
   ProgClip.BevelOuter := bvNone;
   ProgClip.BevelInner := bvNone;
   ProgClip.ParentBackground := False;
-  ProgClip.Color := clBase;
+  ProgClip.Color := clCyan;
 
   { Full-width gradient bitmap inside the clip. Revealing more of the clip
-    reveals more of the cyan->magenta gradient. }
+    reveals more of the cyan to blue gradient. }
   ProgGrad := TBitmapImage.Create(WizardForm);
   ProgGrad.Parent := ProgClip;
   ProgGrad.Left := 0;
@@ -334,122 +316,38 @@ begin
   end;
 end;
 
+procedure SizeAction(Button: TNewButton);
+begin
+  Button.Top := Button.Top - ScaleY(4);
+  Button.Height := Button.Height + ScaleY(8);
+  Button.Width := Button.Width + ScaleX(12);
+end;
+
 procedure InitializeWizard;
 begin
-  { --- Window + top panel --- }
-  WizardForm.Color := clBase;
-  if WizardForm.MainPanel <> nil then
+  ExtractTemporaryFile('folder.png');
+  with WizardForm.SelectDirBitmapImage do
   begin
-    WizardForm.MainPanel.Color := clBase;
-    WizardForm.MainPanel.Font.Color := clText;
+    PngImage.LoadFromFile(ExpandConstant('{tmp}\folder.png'));
+    Stretch := True;
   end;
-
-  { --- Page header labels --- }
-  if WizardForm.PageNameLabel <> nil then
+  with WizardForm do
   begin
-    WizardForm.PageNameLabel.Font.Color := clText;
-    WizardForm.PageNameLabel.Color := clBase;
+    SizeAction(CancelButton);
+    SizeAction(NextButton);
+    SizeAction(BackButton);
+    CancelButton.Left := CancelButton.Left - ScaleX(18);
+    NextButton.Left := CancelButton.Left - NextButton.Width - ScaleX(8);
+    BackButton.Left := NextButton.Left - BackButton.Width - ScaleX(8);
+    ReadyMemo.WordWrap := True;
+    ReadyMemo.ScrollBars := ssVertical;
+    ReadyMemo.Height := ScaleY(104);
+    WelcomeLabel1.Top := ScaleY(65);
+    WelcomeLabel2.Top := WelcomeLabel1.Top + WelcomeLabel1.Height + ScaleY(14);
+    FinishedHeadingLabel.Top := WelcomeLabel1.Top;
+    FinishedLabel.Top := FinishedHeadingLabel.Top + FinishedHeadingLabel.Height + ScaleY(14);
+    RunList.Top := FinishedLabel.Top + FinishedLabel.Height + ScaleY(12);
   end;
-  if WizardForm.PageDescriptionLabel <> nil then
-  begin
-    WizardForm.PageDescriptionLabel.Font.Color := clSecondary;
-    WizardForm.PageDescriptionLabel.Color := clBase;
-  end;
-
-  { --- Hide the bevels / divider lines (guarded) --- }
-  if WizardForm.Bevel <> nil then
-    WizardForm.Bevel.Visible := False;
-  if WizardForm.BeveledLabel <> nil then
-    WizardForm.BeveledLabel.Visible := False;
-
-  { --- All page backgrounds --- }
-  RecolorPages;
-
-  { --- Welcome page text --- }
-  if WizardForm.WelcomeLabel1 <> nil then
-    WizardForm.WelcomeLabel1.Font.Color := clText;
-  if WizardForm.WelcomeLabel2 <> nil then
-    WizardForm.WelcomeLabel2.Font.Color := clSecondary;
-
-  { --- Finished page text --- }
-  if WizardForm.FinishedHeadingLabel <> nil then
-    WizardForm.FinishedHeadingLabel.Font.Color := clText;
-  if WizardForm.FinishedLabel <> nil then
-    WizardForm.FinishedLabel.Font.Color := clText;
-  if WizardForm.RunList <> nil then
-  begin
-    WizardForm.RunList.Color := clPanel;
-    WizardForm.RunList.Font.Color := clText;
-  end;
-
-  { --- Destination page --- }
-  if WizardForm.SelectDirLabel <> nil then
-    WizardForm.SelectDirLabel.Font.Color := clText;
-  if WizardForm.SelectDirBrowseLabel <> nil then
-    WizardForm.SelectDirBrowseLabel.Font.Color := clText;
-  if WizardForm.DiskSpaceLabel <> nil then
-    WizardForm.DiskSpaceLabel.Font.Color := clSecondary;
-  if WizardForm.DirEdit <> nil then
-  begin
-    WizardForm.DirEdit.Color := clPanel;
-    WizardForm.DirEdit.Font.Color := clText;
-  end;
-
-  { --- Tasks page --- }
-  if WizardForm.SelectTasksLabel <> nil then
-    WizardForm.SelectTasksLabel.Font.Color := clText;
-  if WizardForm.TasksList <> nil then
-  begin
-    WizardForm.TasksList.Color := clPanel;
-    WizardForm.TasksList.Font.Color := clText;
-  end;
-
-  { --- Ready page --- }
-  if WizardForm.ReadyLabel <> nil then
-    WizardForm.ReadyLabel.Font.Color := clText;
-  if WizardForm.ReadyMemo <> nil then
-  begin
-    WizardForm.ReadyMemo.Color := clPanel;
-    WizardForm.ReadyMemo.Font.Color := clText;
-  end;
-
-  { --- Installing page status labels --- }
-  if WizardForm.StatusLabel <> nil then
-    WizardForm.StatusLabel.Font.Color := clSecondary;
-  if WizardForm.FilenameLabel <> nil then
-    WizardForm.FilenameLabel.Font.Color := clSecondary;
-
-  { --- Preparing page / close-running-apps prompt --- }
-  if WizardForm.PreparingLabel <> nil then
-  begin
-    WizardForm.PreparingLabel.Color := clBase;
-    WizardForm.PreparingLabel.Font.Color := clSecondary;
-  end;
-  if WizardForm.PreparingMemo <> nil then
-  begin
-    WizardForm.PreparingMemo.Color := clPanel;
-    WizardForm.PreparingMemo.Font.Color := clText;
-  end;
-  if WizardForm.PreparingYesRadio <> nil then
-  begin
-    WizardForm.PreparingYesRadio.Color := clBase;
-    WizardForm.PreparingYesRadio.Font.Color := clText;
-  end;
-  if WizardForm.PreparingNoRadio <> nil then
-  begin
-    WizardForm.PreparingNoRadio.Color := clBase;
-    WizardForm.PreparingNoRadio.Font.Color := clText;
-  end;
-
-  { --- Buttons: neon-cyan accent on the primary action --- }
-  if WizardForm.NextButton <> nil then
-    WizardForm.NextButton.Font.Color := clCyan;
-  if WizardForm.BackButton <> nil then
-    WizardForm.BackButton.Font.Color := clText;
-  if WizardForm.CancelButton <> nil then
-    WizardForm.CancelButton.Font.Color := clText;
-
-  { --- Custom neon progress bar --- }
   BuildProgressBar;
 end;
 
