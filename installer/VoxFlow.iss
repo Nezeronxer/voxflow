@@ -3,7 +3,7 @@
 ;  Inno Setup 6.7 script. IMPORTANT: build the packaged Tauri exe first.
 ;    cd voxflow
 ;    npm run tauri -- build --no-bundle
-;  Then compile with:
+;  Then run installer\build-motion.cmd and compile with:
 ;    "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\VoxFlow.iss
 ;  Output: installer\Output\VoxFlow-Setup-3.0.0.exe
 ;
@@ -78,6 +78,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 ; encryption is enabled in a future release; nocompression avoids useless work
 ; on the already-compressed signed bootstrapper.
 Source: "..\voxflow\src-tauri\resources\windows-prerequisites\MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy noencryption nocompression
+Source: "Output\VoxFlowMotion.dll"; Flags: dontcopy noencryption
 Source: "assets\document.png"; Flags: dontcopy noencryption
 Source: "assets\transfer.png"; Flags: dontcopy noencryption
 Source: "assets\shortcut.png"; Flags: dontcopy noencryption
@@ -153,6 +154,7 @@ const
   WebView2ClientKey = 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
 
 var
+  MotionActive: Boolean;
   TransferLane, TransferFile: TBitmapImage;
   ProgTrack: TPanel;       { fixed-size dark track            }
   ProgClip:  TPanel;       { grows L->R, clips the gradient   }
@@ -387,16 +389,58 @@ begin
   if ProgTrack <> nil then AddIllustrations;
 end;
 
-{ Drive the custom progress bar during file copy. }
+function StartMotion(Page: HWND; Document, Gradient: String;
+  X, Y, W, H, Travel, BX, BY, BW, BH: Integer): Integer;
+  external 'StartMotion@files:VoxFlowMotion.dll stdcall delayload';
+function MoveFileIcon(Current, Total: Integer): Integer;
+  external 'MoveFileIcon@files:VoxFlowMotion.dll stdcall delayload';
+procedure StopMotion;
+  external 'StopMotion@files:VoxFlowMotion.dll stdcall delayload';
+
+procedure EndMotion;
+begin
+  if not MotionActive then Exit;
+  MotionActive := False;
+  TransferFile.Visible := True;
+  StopMotion;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+var
+  Status: Integer;
+begin
+  EndMotion;
+  if WizardSilent or (CurPageID <> wpInstalling) or (TransferFile = nil) then Exit;
+  try
+    Status := StartMotion(ProgTrack.Parent.Handle,
+      ExpandConstant('{tmp}\document.png'), ExpandConstant('{tmp}\progress-grad.bmp'),
+      TransferFile.Left, TransferFile.Top, TransferFile.Width, TransferFile.Height,
+      ScaleX(178), ProgTrack.Left, ProgTrack.Top, ProgTrack.Width, ProgTrack.Height);
+    Log(Format('DirectComposition start HRESULT: %d', [Status]));
+    MotionActive := Status = 0;
+    TransferFile.Visible := not MotionActive;
+  except
+    Log('DirectComposition unavailable: ' + GetExceptionMessage);
+  end;
+end;
+
+procedure DeinitializeSetup;
+begin
+  EndMotion;
+end;
+
 procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
 begin
-  if (ProgTrack <> nil) and (ProgClip <> nil) and (MaxProgress > 0) then
+  if (ProgClip = nil) or (MaxProgress <= 0) then Exit;
+  if MotionActive then
   begin
-    ProgClip.Width := MulDiv(ProgTrack.Width, CurProgress, MaxProgress);
-    { AniCraft frames 0..60 move 178 units between the two icons. }
-    if TransferFile <> nil then
-      TransferFile.Left := TransferLane.Left + ScaleX(36) +
-        MulDiv(ScaleX(178), CurProgress, MaxProgress);
-    WizardForm.Refresh;
+    if MoveFileIcon(CurProgress, MaxProgress) = 0 then Exit;
+    EndMotion;
   end;
+  { Keep installation usable without DirectComposition or after device loss. }
+  ProgClip.Width := MulDiv(ProgTrack.Width, CurProgress, MaxProgress);
+  if TransferFile <> nil then
+    TransferFile.Left := TransferLane.Left + ScaleX(36) +
+      MulDiv(ScaleX(178), CurProgress, MaxProgress);
+  WizardForm.Refresh;
 end;
