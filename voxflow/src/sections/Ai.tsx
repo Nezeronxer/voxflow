@@ -15,7 +15,6 @@ import {
 } from "../aiProviders";
 import { isLoopbackUrl } from "../privacyState";
 import SecretControl from "../components/SecretControl";
-import LocalAiCard from "../components/LocalAiCard";
 import openrouterCatalog from "../openrouter-catalog.json";
 
 type Option = AiModelOption;
@@ -230,8 +229,6 @@ export default function Ai({
 
   const main = (
     <>
-      <LocalAiCard settings={settings} update={update} />
-
       <div className="card">
         <div className="card-head">
           <div className="card-title">Нейросеть</div>

@@ -226,7 +226,6 @@ pub fn run() {
             // подтягиваются из неё сами, не дожидаясь обновления приложения.
             spawn_prompt_rules_refresh(startup_settings.clone());
 
-            spawn_local_ai_detect(handle.clone(), startup_settings.clone());
             // Выбранная локальная ИИ-модель не установлена - взять установленную (D-043).
             local_ai::spawn_adopt_installed(handle.clone(), startup_settings.clone());
             local_llm::warmup(&startup_settings);
@@ -361,36 +360,6 @@ fn spawn_prompt_rules_refresh(settings: settings::Settings) {
         })
     {
         log::warn!("не удалось запустить проверку правил промптов: {e}");
-    }
-}
-
-/// Поискать локальный ИИ на старте и, если нашёлся, предложить его включить.
-///
-/// В фоне, потому что это опрос трёх портов с таймаутом: держать на нём показ
-/// окна незачем. Наружу не ходит — только петля.
-fn spawn_local_ai_detect(handle: tauri::AppHandle, settings: settings::Settings) {
-    if settings.local_ai_dismissed || settings.ai_backend.trim() != "off" {
-        return; // предлагать нечего: либо отказались, либо бэкенд уже выбран
-    }
-    if let Err(e) = std::thread::Builder::new()
-        .name("voxflow-local-ai".into())
-        .spawn(move || {
-            let detection = local_ai::detect();
-            let Some(suggestion) = local_ai::suggest(&detection, &settings) else {
-                return;
-            };
-            log::info!(
-                "локальный ИИ найден: {}, модель {}",
-                suggestion.label,
-                suggestion.model
-            );
-            // Настройки не меняем сами — показываем предложение. Решение
-            // «оставить или выключить» остаётся за пользователем.
-            use tauri::Emitter;
-            let _ = handle.emit("local-ai:found", &suggestion);
-        })
-    {
-        log::warn!("не удалось запустить поиск локального ИИ: {e}");
     }
 }
 

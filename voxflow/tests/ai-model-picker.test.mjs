@@ -20,13 +20,23 @@ const built = await build({
       }`,
     resolveDir: fileURLToPath(new URL("..", import.meta.url)),
   },
-  bundle: true, platform: "node", format: "cjs", packages: "external", write: false,
+  bundle: true, metafile: true, platform: "node", format: "cjs", packages: "external", write: false,
 });
 const mod = { exports: {} };
 new Function("require", "module", "exports", built.outputFiles[0].text)(
   createRequire(import.meta.url), mod, mod.exports,
 );
 const { render } = mod.exports;
+
+test("Ai keeps manual Ollama controls without bundling LocalAiCard", () => {
+  assert.ok(
+    !Object.keys(built.metafile.inputs).some((input) => input.endsWith("src/components/LocalAiCard.tsx")),
+    "LocalAiCard must not be part of the Ai bundle",
+  );
+  const html = render({ai_backend: "ollama", ollama_url: "http://localhost:11434", ollama_model: "saved-model:latest"});
+  assert.match(html, /value="http:\/\/localhost:11434"/);
+  assert.match(html, /value="saved-model:latest" selected/);
+});
 
 function picker(html) {
   return html.match(/<select[^>]*aria-label="Модель"[^>]*>([\s\S]*?)<\/select>/)?.[1];

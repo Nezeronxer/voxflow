@@ -85,32 +85,6 @@ export interface ProfileOverride {
   profile: string; // verbatim|code|ai|formal|work|casual|doc|neutral
 }
 
-/** Модель из каталога локального ИИ. */
-export interface LocalAiModel {
-  tag: string;
-  label: string;
-  size_gb: number;
-  /** С какого объёма памяти модель имеет смысл предлагать. */
-  min_ram_gb: number;
-}
-
-export interface LocalAiEngine {
-  engine: string;
-  label: string;
-  url: string;
-  models: string[];
-}
-
-/** Что предлагается включить; приходит и событием `local-ai:found`. */
-export interface LocalAiSuggestion {
-  engine: string;
-  label: string;
-  /** Значение ai_backend: "ollama" либо "openai_compat". */
-  backend: string;
-  url: string;
-  model: string;
-}
-
 /** Чем машина считает модель — главный вопрос, а не объём ОЗУ. */
 export type LocalAiAccel =
   | { kind: "apple_silicon" }
@@ -123,18 +97,6 @@ export interface LocalAiMachine {
   ram_gb: number;
   cpu_cores: number;
   accel: LocalAiAccel;
-}
-
-export interface LocalAiState {
-  engines: LocalAiEngine[];
-  machine: LocalAiMachine;
-  /** Ряд моделей, подходящих этой машине. */
-  shortlist: LocalAiModel[];
-  /** Не влезающие — показываем с пометкой, а не прячем. */
-  too_heavy: LocalAiModel[];
-  /** Только Ollama умеет ставить модели по кнопке. */
-  can_pull: boolean;
-  suggestion: LocalAiSuggestion | null;
 }
 
 /** Модель из каталога `prompt_rules.json` с действующими правилами. */
@@ -323,7 +285,7 @@ export interface LocalLlmState {
   runtime_installed: boolean;
   gpu: boolean;
   downloading: boolean;
-  machine: LocalAiState["machine"];
+  machine: LocalAiMachine;
   models: LocalLlmModelView[];
   server: { running: boolean; starting?: boolean; model_id: string | null; gpu: boolean };
 }
