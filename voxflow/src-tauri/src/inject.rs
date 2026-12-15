@@ -1112,9 +1112,10 @@ mod tests {
     #[test]
     fn clipboard_image_snapshot_restore() {
         let _serial = SERIAL.lock();
-        if arboard::Clipboard::new().is_err() {
-            return; // headless: реального буфера нет, проверять нечего
-        }
+        // X11 хранит содержимое, пока жив владелец. Не закрываем его между шагами.
+        let Ok(mut clipboard) = arboard::Clipboard::new() else {
+            return;
+        };
 
         // RGBA 2x2, alpha=255 у всех пикселей: DIB-конверсия Windows — чистая
         // перестановка каналов без премультипликации, но BMP-декодер при
@@ -1123,8 +1124,7 @@ mod tests {
             10, 20, 30, 255, 40, 50, 60, 255, //
             70, 80, 90, 255, 100, 110, 120, 255,
         ];
-        arboard::Clipboard::new()
-            .expect("clipboard open")
+        clipboard
             .set_image(arboard::ImageData {
                 width: 2,
                 height: 2,

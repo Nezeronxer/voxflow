@@ -14,6 +14,10 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Бинарники должны запускаться и на процессорах без набора инструкций раннера.
+  TRANSCRIBE_CMAKE_ARGS: "-DTRANSCRIBE_X86_CONSERVATIVE=ON"
+
 jobs:
   metadata:
     name: Version metadata
@@ -101,7 +105,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config xvfb \
+            build-essential cmake pkg-config xvfb \
             libwebkit2gtk-4.1-dev libgtk-3-dev libgtk-layer-shell-dev libayatana-appindicator3-dev librsvg2-dev \
             libasound2-dev libssl-dev libx11-dev libxtst-dev libxi-dev libevdev-dev \
             libwayland-dev
@@ -128,7 +132,7 @@ jobs:
         run: xvfb-run -a cargo test --locked --manifest-path src-tauri/Cargo.toml --lib native_clipboard_owner_survives -- --ignored
 
       - name: Set up Node.js for platform frontend tests
-        if: runner.os != 'Linux'
+        if: runner.os != 'Linux' || github.event_name == 'workflow_dispatch'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22.23.1"
@@ -136,8 +140,24 @@ jobs:
           cache-dependency-path: voxflow/package-lock.json
 
       - name: Platform frontend unit tests
-        if: runner.os != 'Linux'
+        if: runner.os != 'Linux' || github.event_name == 'workflow_dispatch'
         working-directory: voxflow
         run: |
           npm ci
           npm test
+
+      - name: Native overlay and Russian ASR replay
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: voxflow
+        timeout-minutes: 25
+        env:
+          VOXFLOW_QA_PASTE: "1"
+          VOXFLOW_TEST_DATA_DIR: ${{ runner.temp }}/voxflow-qa-models
+          VOXFLOW_QA_MODELS: ${{ runner.temp }}/voxflow-qa-models
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+          TAURI_CONFIG: '{"identifier":"com.nezeronxer.voxflow.overlayqa","bundle":{"resources":[]},"app":{"windows":[{"label":"overlay","url":"index.html#/overlay","width":446,"height":218,"focus":false,"visible":true,"alwaysOnTop":true,"decorations":false,"transparent":true}]}}'
+        run: |
+          npm run build
+          python ../script/overlay_qa_models.py "${{ runner.temp }}/voxflow-qa-models"
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib bilingual_smoke -- --ignored --nocapture
+          ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}cargo test --locked --manifest-path src-tauri/Cargo.toml --test overlay_native --features overlay-qa

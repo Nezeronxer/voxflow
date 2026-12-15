@@ -1165,7 +1165,7 @@ fn has_cyrillic(text: &str) -> bool {
 }
 
 /// Сколько слов текста написано кириллицей.
-fn cyrillic_word_count(text: &str) -> usize {
+pub(crate) fn cyrillic_word_count(text: &str) -> usize {
     text.split_whitespace()
         .filter(|w| w.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)))
         .count()
@@ -1197,7 +1197,7 @@ fn gigaam_auto_final_trusted(text: &str) -> bool {
 
 /// GigaAM не узнал русский - Parakeet принимается, если отдал латиницу без
 /// кириллицы (английская речь). Иначе остаётся текст GigaAM.
-fn parakeet_auto_final_trusted(text: &str) -> bool {
+pub(crate) fn parakeet_auto_final_trusted(text: &str) -> bool {
     let t = text.trim();
     !has_cyrillic(t) && t.chars().any(|c| c.is_ascii_alphabetic())
 }
@@ -1210,9 +1210,25 @@ struct AutoLangStt {
 }
 impl LocalStt for AutoLangStt {
     fn transcribe(&mut self, samples_16k: &[f32]) -> anyhow::Result<String> {
-        let t = match self.ru.lock().as_mut() {
-            Some(g) => g.transcribe(samples_16k)?,
-            None => String::new(),
+        // Warmup and the previous final own these slots independently. Never
+        // block a preview tick on them or permanently pick a cold route.
+        let t = {
+            let Some(mut slot) = self.ru.try_lock() else {
+                // A busy Russian model is not evidence of English speech.
+                anyhow::bail!("preview model busy");
+            };
+            slot.as_mut()
+                .map(|g| g.transcribe(samples_16k))
+                .transpose()?
+        };
+        // A missing model made no prediction. Only an actual empty decode
+        // should trigger the short-noise gate. Retry if neither model is ready.
+        let Some(t) = t else {
+            let mut slot = self.en.try_lock();
+            let Some(p) = slot.as_mut().and_then(|g| g.as_mut()) else {
+                anyhow::bail!("preview model not ready");
+            };
+            return p.transcribe(samples_16k);
         };
         if !auto_needs_parakeet(&t, samples_16k.len()) {
             return Ok(t);
@@ -1589,11 +1605,23 @@ fn start_capture_into(capture: &mut Option<Capture>, ctx: &EngineCtx, latched: b
     }
 }
 
+// With only Parakeet installed, it also handles the final pass directly.
+// An absent Russian model must not trigger the 1.5 s noise gate intended
+// for a present GigaAM model that explicitly returned an empty transcript.
+fn auto_preview_route(russian: bool, english: bool) -> Option<LocalRoute> {
+    match (russian, english) {
+        (true, true) => Some(LocalRoute::Auto),
+        (true, false) => Some(LocalRoute::GigaAm),
+        (false, true) => Some(LocalRoute::Parakeet),
+        (false, false) => None,
+    }
+}
+
 fn maybe_start_partial_loop(capture: &Capture, ctx: &EngineCtx, target_fp: &TargetFingerprint) {
     // Сбрасываем прошлое состояние на всякий случай (новая диктовка = чистый старт).
     *ctx.partial.lock() = None;
 
-    let s = ctx.settings.lock().clone();
+    let mut s = ctx.settings.lock().clone();
     // ГИБРИД (бриф: «локальный мгновенный черновик → точный облачный финал»):
     // если выбран облачный STT и ключ ЕСТЬ (cloud_active), пилюлю НЕ глушим — наоборот,
     // крутим локальный сервер живого черновика, чтобы показать МГНОВЕННЫЙ серый ЧЕРНОВИК в пилюле;
@@ -1626,7 +1654,6 @@ fn maybe_start_partial_loop(capture: &Capture, ctx: &EngineCtx, target_fp: &Targ
     // (committed растёт монотонно по построению), активный сегмент
     // перераспознаётся каждый тик (volatile, серый). По тишине ASR не гоняем.
     // Быстрая модель даёт черновик в капсуле, выбранная — точный финал.
-    let mut s = s;
     if !s.local_asr_model.is_empty() {
         s.stream_mode = "never".into();
         if no_fast_model(&s) {
@@ -1646,54 +1673,45 @@ fn maybe_start_partial_loop(capture: &Capture, ctx: &EngineCtx, target_fp: &Targ
             return;
         }
     }
-    match local_route(&s) {
+    let requested = local_route(&s);
+    let route = if requested == LocalRoute::Auto {
+        // Auto previews never type into the target. An installed model might
+        // still be warming up or processing the previous final.
+        s.stream_mode = "never".into();
+        let russian = resident_model_ready(&ctx.gigaam) || crate::models::gigaam_available();
+        let english = resident_model_ready(&ctx.parakeet)
+            || crate::parakeet::dir_ready(&paths::parakeet_dir());
+        let Some(route) = auto_preview_route(russian, english) else {
+            dbg_log("partial: нет локальной модели для превью");
+            return;
+        };
+        route
+    } else {
+        requested
+    };
+    match route {
         LocalRoute::Auto => {
-            // Модель на диске, но не в памяти (выгружена в простое или занята
-            // финалом прошлой фразы) - петля всё равно стартует: тики пропускаются,
-            // пока `preload_for_dictation` грузит модель (D-053).
-            let gigaam_resident = resident_model_ready(&ctx.gigaam);
-            if !gigaam_resident && !crate::models::gigaam_available() {
-                dbg_log("partial: gigaam не готов — без живого стрима");
-                return;
-            }
-            // Язык решает финал, поэтому в auto превью только в кружке (без
-            // live-вставки): GigaAM, нерусский сегмент перераспознаёт Parakeet.
-            let mut preview_settings = s.clone();
-            preview_settings.stream_mode = "never".into();
-            let tuning = LocalLoopTuning {
-                tick_ms: 220,
-                max_seg_samples: PREVIEW_MAX_SEG_SAMPLES,
-                fixed_lang: Some("ru"),
-                speculative: true,
+            let auto = AutoLangStt {
+                ru: Arc::clone(&ctx.gigaam),
+                en: Arc::clone(&ctx.parakeet),
             };
-            if gigaam_resident && resident_model_ready(&ctx.parakeet) {
-                let auto = AutoLangStt {
-                    ru: Arc::clone(&ctx.gigaam),
-                    en: Arc::clone(&ctx.parakeet),
-                };
-                start_local_partial_loop(
-                    capture,
-                    ctx,
-                    &preview_settings,
-                    target_fp,
-                    Arc::new(Mutex::new(Some(auto))),
-                    tuning,
-                );
-            } else {
-                start_local_partial_loop(
-                    capture,
-                    ctx,
-                    &preview_settings,
-                    target_fp,
-                    Arc::clone(&ctx.gigaam),
-                    tuning,
-                );
-            }
+            start_local_partial_loop(
+                capture,
+                ctx,
+                &s,
+                target_fp,
+                Arc::new(Mutex::new(Some(auto))),
+                LocalLoopTuning {
+                    speculative: true,
+                    ..LocalLoopTuning::GIGAAM
+                },
+            );
         }
         LocalRoute::GigaAm => {
-            if !resident_model_ready(&ctx.gigaam) && !crate::models::gigaam_available() {
-                // Модели ещё нет (первый запуск, докачка) — пилюля статична,
-                // предупреждение по-старому отработает финал/гард старта.
+            if requested != LocalRoute::Auto
+                && !resident_model_ready(&ctx.gigaam)
+                && !crate::models::gigaam_available()
+            {
                 dbg_log("partial: gigaam не готов — без живого стрима");
                 return;
             }
@@ -1706,10 +1724,8 @@ fn maybe_start_partial_loop(capture: &Capture, ctx: &EngineCtx, target_fp: &Targ
                 target_fp,
                 Arc::clone(&ctx.gigaam),
                 LocalLoopTuning {
-                    tick_ms: 220,
-                    max_seg_samples: PREVIEW_MAX_SEG_SAMPLES,
-                    fixed_lang: Some("ru"),
-                    speculative: false,
+                    speculative: requested == LocalRoute::Auto,
+                    ..LocalLoopTuning::GIGAAM
                 },
             );
         }
@@ -2266,6 +2282,15 @@ struct LocalLoopTuning {
     speculative: bool,
 }
 
+impl LocalLoopTuning {
+    const GIGAAM: Self = Self {
+        tick_ms: 220,
+        max_seg_samples: PREVIEW_MAX_SEG_SAMPLES,
+        fixed_lang: Some("ru"),
+        speculative: false,
+    };
+}
+
 /// Аргументы петли живых партиалов локального резидентного движка
 /// (GigaAM/Parakeet; CPU, сегментная схема по VAD-паузам).
 struct LocalLoopArgs<T: LocalStt> {
@@ -2333,7 +2358,7 @@ fn start_local_partial_loop<T: LocalStt + Send + 'static>(
     };
     let join = std::thread::Builder::new()
         .name("voxflow-local-partial".into())
-        .spawn(move || local_partial_loop(args))
+        .spawn(move || local_partial_loop(args, std::thread::sleep))
         .ok();
 
     *ctx.partial.lock() = Some(PartialState {
@@ -2348,12 +2373,82 @@ fn start_local_partial_loop<T: LocalStt + Send + 'static>(
     });
 }
 
+#[cfg(feature = "overlay-qa")]
+pub mod overlay_qa;
+
+/// Agree on words across consecutive decodes, ignoring sentence punctuation.
+/// A replacement of words already shown needs one more observation than growth.
+/// Never assemble a sentence from incompatible hypotheses.
+#[derive(Default)]
+struct DraftAgreement {
+    older: String,
+    previous: String,
+    shown: String,
+}
+
+fn agreed_words(a: &str, b: &str) -> usize {
+    fn key(word: &str) -> String {
+        word.trim_end_matches(['.', ',', '!', '?', ':', ';'])
+            .to_lowercase()
+    }
+    a.split_whitespace()
+        .zip(b.split_whitespace())
+        .take_while(|(left, right)| left == right || key(left) == key(right))
+        .count()
+}
+
+impl DraftAgreement {
+    fn observe(&mut self, current: &str) -> Option<String> {
+        let mut count = agreed_words(current, &self.previous);
+        let already = self.shown.split_whitespace().count();
+        if agreed_words(current, &self.shown) < already {
+            count = count.min(agreed_words(current, &self.older));
+        }
+        self.older = std::mem::replace(&mut self.previous, current.to_owned());
+        if count == 0 || count < already {
+            return None;
+        }
+        let mut rest = current;
+        for word in current.split_whitespace().take(count) {
+            rest = &rest.trim_start()[word.len()..];
+        }
+        self.shown = current[..current.len() - rest.len()].to_owned();
+        Some(self.shown.clone())
+    }
+}
+
+// Normalize the active window, never the growing source buffer. In particular
+// a quiet microphone must reach VAD before the final pass as well.
+fn preview_audio(samples: &[f32]) -> Vec<f32> {
+    audio::normalize_for_asr(samples).0
+}
+
+// A cut can be several seconds BEHIND the last displayed word. Decode both
+// sides before publishing so the UI and live typing never receive just the
+// left half. The right half stays provisional and is decoded again next tick.
+fn preview_cut_text<T: LocalStt>(
+    model: &mut T,
+    samples: &[f32],
+    start: usize,
+    cut: usize,
+    speech_end: usize,
+) -> anyhow::Result<(String, String)> {
+    let left = model.transcribe(&preview_audio(&samples[start..cut]))?;
+    let right = if speech_end > cut {
+        let end = preview_window_end(cut, samples.len(), speech_end);
+        model.transcribe(&preview_audio(&samples[cut..end]))?
+    } else {
+        String::new()
+    };
+    Ok((left.trim().to_owned(), right.trim().to_owned()))
+}
+
 /// Тело петли локальных партиалов (GigaAM/Parakeet). VAD стримово размечает
-/// новые сэмплы; пауза ≥600 мс (или сегмент ≥ tuning.max_seg_samples) закрывает
+/// новые сэмплы; пауза ≥1200 мс (или сегмент ≥ tuning.max_seg_samples) закрывает
 /// активный сегмент: его текст один раз фиксируется в committed (больше НЕ
 /// переписывается), дальше распознаётся только новый активный кусок. Тишину
 /// не распознаём.
-fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>) {
+fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>, mut wait: impl FnMut(Duration)) {
     const SPEECH_PROB: f32 = 0.35;
     const SETTLED_MS: usize = 3000;
     let tick_ms = a.tuning.tick_ms;
@@ -2379,6 +2474,7 @@ fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>) {
     let preview_only = a.stream_mode == "never";
     let mut sub_start = 0usize;
     let mut sub_texts: Vec<String> = Vec::new();
+    let mut agreement = DraftAgreement::default();
     let mut last_asr_ms = 0u64;
     let mut stats = PreviewLatency::default();
     let mut prev_snap = Instant::now();
@@ -2400,9 +2496,11 @@ fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>) {
         // Первые слова - быстро, длинная фраза - реже; вместе с коротким окном
         // прохода (D-045) это держит работу превью ограниченной, и финал после
         // отпускания клавиши не ждёт модель дольше одного короткого прохода.
-        let active_samples = mono16.len().saturating_sub(sub_start.max(seg_start));
-        let sleep_ms = preview_sleep_ms(tick_ms, active_samples, last_asr_ms);
-        std::thread::sleep(Duration::from_millis(sleep_ms));
+        // Waiting in silence must not switch the next phrase to the slower
+        // long-utterance cadence. Charge the previous pass only once.
+        let active_samples = last_speech_end.saturating_sub(sub_start.max(seg_start));
+        let sleep_ms = preview_sleep_ms(tick_ms, active_samples, std::mem::take(&mut last_asr_ms));
+        wait(Duration::from_millis(sleep_ms));
         if a.stop.load(Ordering::Acquire) {
             break;
         }
@@ -2417,16 +2515,24 @@ fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>) {
         {
             let mut vguard = a.vad.lock();
             let Some(v) = vguard.as_mut() else { continue };
+            let base = vad_pos.saturating_sub(16000);
+            let boosted = preview_audio(&mono16[base..]);
             while vad_pos + crate::vad::CHUNK <= mono16.len() {
                 let p = v
-                    .process_chunk(&mono16[vad_pos..vad_pos + crate::vad::CHUNK])
+                    .process_chunk(&boosted[vad_pos - base..][..crate::vad::CHUNK])
                     .unwrap_or(0.0);
                 vad_pos += crate::vad::CHUNK;
                 if p >= SPEECH_PROB {
                     if !seg_has_speech {
                         // Первый речевой чанк нового сегмента: длина паузы
                         // перед ним решит, начинать ли с него абзац.
-                        cur_seg_first_speech = Some(vad_pos - crate::vad::CHUNK);
+                        let onset = vad_pos - crate::vad::CHUNK;
+                        cur_seg_first_speech = Some(onset);
+                        // A new segment can start seconds after the last cut.
+                        // Long leading silence can make the model return an
+                        // empty draft even when it recognizes the final audio.
+                        // Keep the true onset for paragraph timing.
+                        seg_start = preview_window_start(seg_start, onset);
                     }
                     last_speech_end = vad_pos;
                     seg_has_speech = true;
@@ -2495,14 +2601,23 @@ fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>) {
             None
         };
         let t_asr = Instant::now();
+        // A paragraph starts with its first confirmed word, even if the
+        // new segment is still open when the user stops recording.
+        let gap = cur_seg_first_speech
+            .unwrap_or(prev_seg_end)
+            .saturating_sub(prev_seg_end);
+        let paragraph = gap_starts_paragraph(!committed_segs.is_empty(), gap);
         let (committed_raw, volatile_raw) = if let Some(bound) = cut {
             let bound = bound.clamp(seg_start, mono16.len());
-            let txt = gm.transcribe(&mono16[seg_start..bound]).unwrap_or_default();
+            let Ok((t, tail)) = preview_cut_text(gm, &mono16, seg_start, bound, last_speech_end)
+            else {
+                // Retry the same audio on a transient failure.
+                continue;
+            };
             drop(g);
             last_asr_ms = stats.pass(bound - seg_start, t_asr, prev_snap);
             sub_texts.clear();
             sub_start = bound;
-            let t = txt.trim().to_string();
             // Спекулятивный маршрут показывает всё, что распознал, включая
             // латиницу английской речи: финал сам решит, чем её уточнить.
             // Ledger при этом не рвётся: спекулятивный preview всегда
@@ -2510,11 +2625,7 @@ fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>) {
             if !t.is_empty() {
                 // Длинная пауза перед сегментом -> абзац. Пауза сама по себе
                 // никогда не удаляет предыдущий сегмент.
-                let gap = cur_seg_first_speech
-                    .unwrap_or(prev_seg_end)
-                    .saturating_sub(prev_seg_end);
-                let para = gap_starts_paragraph(!committed_segs.is_empty(), gap);
-                push_dictation_segment(&mut committed_segs, para, t);
+                push_dictation_segment(&mut committed_segs, paragraph, t);
             }
             prev_seg_end = last_speech_end.min(bound);
             seg_start = bound;
@@ -2524,38 +2635,58 @@ fn local_partial_loop<T: LocalStt>(a: LocalLoopArgs<T>) {
             cur_seg_first_speech = seg_has_speech.then_some(bound);
             gap_start = None;
             last_gap_cut = None;
-            (
-                render_segments_for_postprocess(&committed_segs),
-                String::new(),
-            )
+            (render_segments_for_postprocess(&committed_segs), tail)
         } else {
             let to = sub_cut
                 .unwrap_or_else(|| preview_window_end(sub_start, mono16.len(), last_speech_end));
-            // Пустое окно (после речи одна тишина) - показывать нечего нового.
-            let txt = if to > sub_start {
-                gm.transcribe(&mono16[sub_start..to]).unwrap_or_default()
+            if to <= sub_start {
+                continue;
+            }
+            let (txt, tail) = if sub_cut.is_some() {
+                let Ok(parts) = preview_cut_text(gm, &mono16, sub_start, to, last_speech_end)
+                else {
+                    continue;
+                };
+                parts
             } else {
-                String::new()
+                let Ok(txt) = gm.transcribe(&preview_audio(&mono16[sub_start..to])) else {
+                    continue;
+                };
+                (txt, String::new())
             };
             drop(g);
             last_asr_ms = stats.pass(to - sub_start, t_asr, prev_snap);
-            let txt = txt.trim();
-            let mut volatile = sub_texts.join(" ");
-            if !txt.is_empty() {
-                if !volatile.is_empty() {
-                    volatile.push(' ');
-                }
-                volatile.push_str(txt);
+            // Do not publish only the previous segments on an empty decode.
+            // A temporary sub-window can be retried until the main cut.
+            if txt.trim().is_empty() {
+                agreement.observe("");
+                continue;
             }
+            let mut volatile = join_partial(&sub_texts.join(" "), txt.trim());
             if sub_cut.is_some() {
-                if !txt.is_empty() {
-                    sub_texts.push(txt.to_string());
-                }
+                sub_texts.push(txt.trim().to_owned());
                 sub_start = to;
+                volatile = join_partial(&volatile, &tail);
             }
             (render_segments_for_postprocess(&committed_segs), volatile)
         };
         prev_snap = snap;
+        // A VAD boundary is authoritative for the closed segment. Only the
+        // new segment starts over. Sub-cuts retain their context in volatile_raw.
+        let volatile_raw = if cut.is_some() {
+            agreement = DraftAgreement::default();
+            let _ = agreement.observe(&volatile_raw);
+            volatile_raw
+        } else {
+            let Some(confirmed) = agreement.observe(&volatile_raw) else {
+                continue;
+            };
+            if paragraph {
+                format!("{SEMANTIC_PARAGRAPH_MARKER}{confirmed}")
+            } else {
+                confirmed
+            }
+        };
 
         let (committed, volatile, full) = clean_live_partial(
             &committed_raw,
@@ -2755,21 +2886,13 @@ fn live_field_auto(
     FieldTyping::Done
 }
 
-/// Стабилизатор живого префикса: держит историю последних N токен-партиалов и
-/// фиксирует (commit) самый длинный общий ведущий токен-префикс, который НЕ менялся
-/// K тиков подряд. committed-длина монотонно НЕ убывает (гистерезис) — поэтому
-/// пилюля не переписывает уже показанное начало/середину фразы (борьба с тем, что
-/// whisper-server на каждом тике заново распознаёт растущий буфер).
-///
-/// pub(crate): используется и реальной петлёй (engine), и headless `--stream-selftest`
-/// (lib.rs), чтобы проверять фиксацию префикса без GUI/микрофона.
+/// Split a cloud snapshot by agreement between recent passes. A revised
+/// prefix invalidates the old boundary: never splice two different sentences.
 pub(crate) struct PrefixStabilizer {
     /// История последних N партиалов (каждый — вектор токенов).
     history: std::collections::VecDeque<Vec<String>>,
     n: usize,
     k: usize,
-    committed_len: usize,
-    committed: Vec<String>,
 }
 
 impl PrefixStabilizer {
@@ -2778,8 +2901,6 @@ impl PrefixStabilizer {
             history: std::collections::VecDeque::with_capacity(n),
             n: n.max(1),
             k: k.max(1),
-            committed_len: 0,
-            committed: Vec::new(),
         }
     }
 
@@ -2794,7 +2915,7 @@ impl PrefixStabilizer {
 
         // Стабильный префикс = общий ведущий токен-префикс последних `depth` партиалов.
         let depth = self.k.min(self.history.len());
-        let last = self.history.back().unwrap().clone();
+        let last = self.history.back().unwrap();
         let mut stable = 0usize;
         'outer: while stable < last.len() {
             let tok = &last[stable];
@@ -2806,21 +2927,12 @@ impl PrefixStabilizer {
             }
             stable += 1;
         }
-        // Фиксируем только накопив ≥K партиалов; committed_len ТОЛЬКО растёт (гистерезис).
-        let eligible = self.history.len() >= self.k;
-        if eligible && stable > self.committed_len {
-            self.committed_len = stable;
-            self.committed = last[..stable].to_vec();
-        }
-        let committed_str = self.committed.join(" ");
-        // volatile — хвост ПОСЛЕДНЕГО партиала после committed_len; если он короче
-        // committed (whisper укоротил) — хвост пуст, committed держим (не дёргаем экран).
-        let volatile_str = if last.len() > self.committed_len {
-            last[self.committed_len..].join(" ")
+        let split = if self.history.len() >= self.k {
+            stable
         } else {
-            String::new()
+            0
         };
-        (committed_str, volatile_str)
+        (last[..split].join(" "), last[split..].join(" "))
     }
 }
 
@@ -2994,9 +3106,7 @@ fn finish_capture_and_process(c: Capture, ctx: &EngineCtx) {
     let stored_target_fp = ctx.active_target.lock().take();
     // Поколение ЭТОЙ диктовки — финал-поток сверит его перед вставкой (C4).
     let my_gen = ctx.gen.load(Ordering::SeqCst);
-    // UX: как только пользователь завершил запись, оверлей должен сразу уйти из
-    // текстовой плашки в AquaVoice-style spinner, пока мы останавливаем partial-loop
-    // и готовим финальный ASR.
+    // Пока готовится полная расшифровка, плашка сохраняет последние слова.
     set_status(ctx, "transcribing");
 
     // Останавливаем петлю частичных результатов, но НИКОГДА не ждём её на
@@ -3050,7 +3160,7 @@ fn finish_capture_and_process(c: Capture, ctx: &EngineCtx) {
             // Статус idle эмитим только если новая диктовка ещё не началась —
             // иначе перетёрли бы «recording» свежей диктовки (C3/C4).
             if ctx2.gen.load(Ordering::SeqCst) == my_gen {
-                set_status(&ctx2, "idle");
+                set_status_for_generation(&ctx2, "idle", my_gen, false);
             }
             clear_cancel_active_if_current(&ctx2, my_gen);
         });
@@ -3085,7 +3195,7 @@ fn finish_capture_and_process(c: Capture, ctx: &EngineCtx) {
             None => emit_error(&ctx2.app, "Сбой при обработке диктовки"),
         }
         if ctx2.gen.load(Ordering::SeqCst) == my_gen {
-            set_status(&ctx2, "idle");
+            set_status_for_generation(&ctx2, "idle", my_gen, false);
         }
         clear_cancel_active_if_current(&ctx2, my_gen);
     });
@@ -3356,6 +3466,18 @@ impl LiveState {
     }
 }
 
+/// Keep the final recognition input identical in the app, native replay and
+/// CLI. Normalization must happen before either silence detector.
+pub(crate) fn prepare_final_audio(
+    vad: &Arc<Mutex<Option<crate::vad::SileroVad>>>,
+    raw16: &[f32],
+) -> (Vec<f32>, Vec<f32>, audio::InputGain) {
+    let (normalized, gain) = audio::normalize_for_asr(raw16);
+    let trimmed = audio::trim_silence(&normalized, 16000);
+    let compact = compact_speech_for_final_asr(vad, &trimmed);
+    (trimmed, compact, gain)
+}
+
 /// Финальный ASR не должен слушать длинную тишину: whisper особенно легко
 /// галлюцинирует на хвостах и паузах. Для WAV, который уходит в whisper/cloud,
 /// оставляем только речевые VAD-острова с небольшим запасом по краям.
@@ -3457,29 +3579,33 @@ fn compact_speech_for_final_asr(
 }
 
 const FINAL_ASR_PAD_SAMPLES: usize = 4800;
-const FINAL_ASR_JOIN_SILENCE_SAMPLES: usize = 3200;
+const FINAL_ASR_JOIN_SAMPLES: usize = 200 * 16;
+const FINAL_ASR_JOIN_TAIL: usize = 2 * crate::vad::CHUNK; // 64 ms
+const FINAL_ASR_JOIN_LEAD: usize = 4 * crate::vad::CHUNK; // 128 ms
 const LOCAL_ASR_SIL_SPLIT_SAMPLES: usize = 600 * 16;
 
 fn stitch_final_asr_spans(samples: &[f32], spans: &[(usize, usize)]) -> Vec<f32> {
     let kept: usize = spans.iter().map(|(s, e)| e.saturating_sub(*s)).sum();
     let joins: usize = spans
         .windows(2)
-        .map(|pair| compacted_final_asr_join_silence(pair[1].0.saturating_sub(pair[0].1)))
+        .map(|pair| compacted_final_asr_gap(pair[1].0.saturating_sub(pair[0].1)))
         .sum();
     let mut out = Vec::with_capacity(kept + FINAL_ASR_PAD_SAMPLES * 2 + joins);
     let mut previous_end: Option<usize> = None;
     for (idx, &(speech_start, speech_end)) in spans.iter().enumerate() {
-        if idx > 0 {
-            let original_gap = previous_end
-                .map(|prev| speech_start.saturating_sub(prev))
-                .unwrap_or(0);
-            let join_silence = compacted_final_asr_join_silence(original_gap);
-            out.extend(std::iter::repeat_n(0.0, join_silence));
+        if let Some(prev) = previous_end {
+            // VAD can mark quiet consonants as silence. Replacing the whole
+            // gap with zeros changed «вставь» to «ставь» even though the
+            // preview heard it correctly. Keep both edges INSIDE the pause
+            // budget, so a short join cannot trip the 600 ms segment split.
+            let gap = &samples[prev..speech_start];
+            let budget = compacted_final_asr_gap(gap.len()).min(gap.len());
+            let tail = FINAL_ASR_JOIN_TAIL.min(budget);
+            let lead = FINAL_ASR_JOIN_LEAD.min(budget - tail);
+            out.extend_from_slice(&gap[..tail]);
+            out.extend(std::iter::repeat_n(0.0, budget - tail - lead));
+            out.extend_from_slice(&gap[gap.len() - lead..]);
         }
-        // Padding is only needed at the outer recording edges. Keeping 300 ms
-        // on both sides of every internal island turned a 200 ms compacted join
-        // into 800 ms, tripping the 600 ms segment splitter and producing
-        // artificial word fragments such as «вок» + «зал».
         let start = if idx == 0 {
             speech_start.saturating_sub(FINAL_ASR_PAD_SAMPLES)
         } else {
@@ -3496,14 +3622,14 @@ fn stitch_final_asr_spans(samples: &[f32], spans: &[(usize, usize)]) -> Vec<f32>
     out
 }
 
-fn compacted_final_asr_join_silence(gap_between_speech_spans: usize) -> usize {
+fn compacted_final_asr_gap(gap_between_speech_spans: usize) -> usize {
     // Keep the paragraph signal but do not copy arbitrarily long silence into
     // final ASR. Shorter pauses become a 200 ms join, safely below the local
     // 600 ms segment boundary.
     if gap_between_speech_spans >= PARAGRAPH_GAP_SAMPLES {
         PARAGRAPH_GAP_SAMPLES
     } else {
-        FINAL_ASR_JOIN_SILENCE_SAMPLES
+        FINAL_ASR_JOIN_SAMPLES
     }
 }
 
@@ -3874,15 +4000,13 @@ fn process_utterance(
     // Тихий микрофон — главная причина «съеденных» диктовок: пока уровень речи
     // был ниже порога обрезки, от тридцати секунд доезжал один громкий слог.
     // Поднимаем уровень ДО того, как за буфер возьмутся trim_silence, VAD и ASR.
-    let (mono16, gain) = audio::normalize_for_asr(&raw16);
-    let trimmed = audio::trim_silence(&mono16, 16000);
-    let speech_trimmed = compact_speech_for_final_asr(&ctx.vad_final, &trimmed);
+    let (trimmed, speech_trimmed, gain) = prepare_final_audio(&ctx.vad_final, &raw16);
     let pre_ms = t_pre.elapsed().as_millis() as u64;
     let capture_ms = samples.len().saturating_mul(1000) as u64 / rate.max(1) as u64;
     dbg_log(&format!(
         "финал: audio raw={}мс mono={}мс trimmed={}мс speech={}мс level={:.4} gain=×{:.1}",
         capture_ms,
-        mono16.len().saturating_mul(1000) as u64 / 16000,
+        raw16.len().saturating_mul(1000) as u64 / 16000,
         trimmed.len().saturating_mul(1000) as u64 / 16000,
         speech_trimmed.len().saturating_mul(1000) as u64 / 16000,
         gain.speech_level,
@@ -4153,6 +4277,19 @@ fn process_utterance(
         return Ok(());
     }
 
+    // The full utterance includes the last syllables captured after the
+    // last live tick. Show it while optional rewriting is still running.
+    if ctx.gen.load(Ordering::Acquire) == my_gen {
+        let draft = if s.auto_punct && !s.verbatim && !snippet_expanded {
+            postprocess::soften_false_sentence_breaks(&text)
+        } else {
+            text.clone()
+        };
+        let mut recognized = settled_partial_payload(&draft, &draft, my_gen, lang_badge);
+        recognized["recognized"] = true.into();
+        let _ = ctx.app.emit("partial", recognized);
+    }
+
     // A local ASR pass can take seconds. If a configured rewrite backend may
     // send text off-device, validate the target again immediately before that
     // possible egress; the earlier cloud-ASR guard is too old by this point.
@@ -4211,19 +4348,6 @@ fn process_utterance(
     let llm_eligible = !snippet_expanded && final_rewrite_eligible(&s, rewrite_tone);
     let t_llm = Instant::now();
     if llm_eligible {
-        // Короткая фраза может закончиться до первого тика распознавания.
-        // Пока ИИ обрабатывает финал, показываем уже исправленный локальный текст.
-        if final_generation_is_current(ctx, my_gen) {
-            let draft = if s.auto_punct && !s.verbatim {
-                postprocess::soften_false_sentence_breaks(&text)
-            } else {
-                text.clone()
-            };
-            let _ = ctx.app.emit(
-                "partial",
-                prepared_partial_payload(&draft, my_gen, lang_badge),
-            );
-        }
         text = refine_text_with_fallback(
             &s,
             RewriteRequest {
@@ -4285,10 +4409,9 @@ fn process_utterance(
     }
 
     // Готовый результат меняет сохранённое превью до вставки, без пустой плашки.
-    let _ = ctx.app.emit(
-        "partial",
-        prepared_partial_payload(&text, my_gen, lang_badge),
-    );
+    if ctx.gen.load(Ordering::Acquire) == my_gen {
+        show_before_insert(&ctx.app, &text, my_gen, lang_badge);
+    }
 
     // ── Финальная вставка ──
     // always/auto (и live-текст уже физически вставлен): реконсиляция
@@ -4795,9 +4918,14 @@ fn set_status(ctx: &EngineCtx, status: &str) {
 }
 
 fn set_status_with_latch(ctx: &EngineCtx, status: &str, latched: bool) {
+    set_status_for_generation(ctx, status, ctx.gen.load(Ordering::SeqCst), latched);
+}
+
+// A detached final must not label its idle event with a newer recording's id.
+fn set_status_for_generation(ctx: &EngineCtx, status: &str, seq: u64, latched: bool) {
     let payload = {
         let s = ctx.settings.lock();
-        status_payload(&s, status, ctx.gen.load(Ordering::SeqCst), latched)
+        status_payload(&s, status, seq, latched)
     };
     let _ = ctx.app.emit("status", payload);
 }
@@ -4890,7 +5018,7 @@ fn pick_model_label(
     }
 }
 
-fn live_partial_payload(
+pub fn live_partial_payload(
     text: &str,
     committed: &str,
     volatile: &str,
@@ -4936,8 +5064,31 @@ fn settled_partial_payload(
     })
 }
 
-fn emit_final_preview(app: &AppHandle, text: &str, seq: u64, lang: Option<&'static str>) {
+pub fn emit_final_preview(app: &AppHandle, text: &str, seq: u64, lang: Option<&'static str>) {
     let _ = app.emit("partial", final_preview_payload(text, seq, lang));
+}
+
+// Allow the overlay one paint before injection. A hidden or unresponsive
+// webview must never block dictation. No model or injection lock is held.
+pub fn show_before_insert(
+    app: &AppHandle,
+    text: &str,
+    seq: u64,
+    lang: Option<&'static str>,
+) -> bool {
+    use tauri::Listener;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let id = app.listen(format!("preview-painted-{seq}"), move |_| {
+        let _ = tx.send(());
+    });
+    let painted = app
+        .emit("partial", prepared_partial_payload(text, seq, lang))
+        .is_ok()
+        // A cold or throttled WebView can take several hundred ms to
+        // present its first frame. Healthy views return immediately on ack.
+        && rx.recv_timeout(Duration::from_millis(750)).is_ok();
+    app.unlisten(id);
+    painted
 }
 
 fn prepared_partial_payload(text: &str, seq: u64, lang: Option<&'static str>) -> serde_json::Value {
@@ -5074,7 +5225,13 @@ fn local_asr(
     let parakeet_ready = crate::parakeet::dir_ready(&paths::parakeet_dir());
     if !s.local_asr_model.is_empty() {
         let result = with_selected(ctx, s, |m| {
-            local_transcribe_long(&ctx.vad_final, samples_16k, &mut |seg| m.transcribe(seg))
+            local_transcribe_long(&ctx.vad_final, samples_16k, &mut |seg| {
+                let text = m.transcribe(seg)?;
+                Ok(m.check_short_phrase(seg, text, |samples| {
+                    ensure_gigaam(ctx, s).ok()?;
+                    ctx.gigaam.lock().as_mut()?.transcribe(samples).ok()
+                }))
+            })
         });
         match result {
             Ok(text) if !text.trim().is_empty() => {
@@ -5349,7 +5506,7 @@ where
             );
             continue;
         }
-        let para = gap_starts_paragraph(!segs.is_empty(), u.gap_before);
+        let para = compacted_gap_starts_paragraph(!segs.is_empty(), u.gap_before);
         push_dictation_segment(&mut segs, para, t);
     }
     Ok(render_segments_for_postprocess(&segs))
@@ -5357,6 +5514,16 @@ where
 
 fn gap_starts_paragraph(has_previous_segment: bool, gap_samples: usize) -> bool {
     has_previous_segment && gap_samples >= PARAGRAPH_GAP_SAMPLES
+}
+
+// The first VAD pass represents a paragraph as exactly eight seconds,
+// including the preserved consonants on both edges. A second VAD pass can
+// classify those edges as speech. Ordinary joins are only 200 ms long.
+fn compacted_gap_starts_paragraph(has_previous_segment: bool, gap_samples: usize) -> bool {
+    gap_starts_paragraph(
+        has_previous_segment,
+        gap_samples.saturating_add(FINAL_ASR_JOIN_LEAD + FINAL_ASR_JOIN_TAIL),
+    )
 }
 
 /// Хвост после конца речи, чтобы не срезать затухание последнего слова.
@@ -5411,6 +5578,10 @@ fn preview_sleep_ms(tick_ms: u64, active_samples: usize, last_asr_ms: u64) -> u6
 /// тихий фоновый голос в паузе показывался, а в поле не попадал.
 fn preview_window_end(sub_start: usize, now: usize, last_speech_end: usize) -> usize {
     (last_speech_end + SEG_TAIL_SAMPLES).clamp(sub_start, now)
+}
+
+fn preview_window_start(previous_cut: usize, speech_onset: usize) -> usize {
+    previous_cut.max(speech_onset.saturating_sub(FINAL_ASR_PAD_SAMPLES))
 }
 
 fn preview_sub_cut(
@@ -5520,6 +5691,200 @@ mod seg_tests {
     use super::*;
 
     const MAX_SEG: usize = 8 * 16000;
+
+    #[test]
+    fn provisional_word_replacement_needs_more_evidence_than_growth() {
+        let mut draft = DraftAgreement::default();
+        for (hypothesis, expected) in [
+            ("Себе", None),
+            ("Сегодня", None),
+            ("Сегодня", Some("Сегодня")),
+            ("Всего дня хорошего.", None),
+            ("Всего дня хорошего.", None),
+            ("Сегодня хорошая погода.", None),
+            ("Сегодня хорошая погода.", Some("Сегодня хорошая погода.")),
+            ("Сегодня плохая погода", None),
+            ("Сегодня плохая погода", None),
+            ("Сегодня плохая погода!", Some("Сегодня плохая погода!")),
+        ] {
+            assert_eq!(draft.observe(hypothesis).as_deref(), expected);
+        }
+    }
+
+    #[test]
+    fn partial_agreement_preserves_spacing_and_allows_english_and_numbers() {
+        let mut draft = DraftAgreement::default();
+        assert_eq!(draft.observe("Test  42.").as_deref(), None);
+        assert_eq!(
+            draft.observe("test  42, готово").as_deref(),
+            Some("test  42,")
+        );
+        assert_eq!(draft.observe("").as_deref(), None);
+        assert_eq!(draft.observe("test 42, готово").as_deref(), None);
+    }
+
+    #[test]
+    fn auto_preview_uses_the_installed_engine_even_for_single_words() {
+        assert_eq!(auto_preview_route(false, true), Some(LocalRoute::Parakeet));
+        assert_eq!(auto_preview_route(true, false), Some(LocalRoute::GigaAm));
+        assert_eq!(auto_preview_route(true, true), Some(LocalRoute::Auto));
+        assert_eq!(auto_preview_route(false, false), None);
+        // Keep the rejection of short noise when GigaAM actually ran.
+        assert!(!auto_needs_parakeet("", 16000));
+    }
+
+    #[test]
+    fn cold_preview_is_retried_instead_of_committing_an_empty_segment() {
+        let en = Arc::new(Mutex::new(None));
+        let mut model = AutoLangStt {
+            ru: Arc::new(Mutex::new(None)),
+            en: en.clone(),
+        };
+        assert!(model.transcribe(&[0.0; 512]).is_err());
+        let _busy = en.lock();
+        assert!(model.transcribe(&[0.0; 512]).is_err());
+    }
+
+    #[test]
+    fn busy_russian_preview_is_retried_instead_of_committing_an_empty_segment() {
+        let ru = Arc::new(Mutex::new(None));
+        let mut model = AutoLangStt {
+            ru: ru.clone(),
+            en: Arc::new(Mutex::new(None)),
+        };
+        let _busy = ru.lock();
+        assert!(model.transcribe(&[0.0; 512]).is_err());
+    }
+
+    #[test]
+    fn cloud_prefix_revision_keeps_inserted_words_and_drops_stale_guesses() {
+        let mut history = PrefixStabilizer::new(4, 2);
+        history.push("нужно менять");
+        assert_eq!(history.push("нужно менять файл").0, "нужно менять");
+        for text in ["нужно не менять файл", "нужно не менять файл сегодня", "да"]
+        {
+            let (stable, tail) = history.push(text);
+            assert_eq!(join_partial(&stable, &tail), text);
+        }
+    }
+
+    #[test]
+    fn preview_retroactive_cut_keeps_both_sides_in_one_tick() {
+        struct Recognizer(Vec<usize>);
+        impl LocalStt for Recognizer {
+            fn transcribe(&mut self, audio: &[f32]) -> anyhow::Result<String> {
+                self.0.push(audio.len());
+                Ok(if audio[0] > 0.0 {
+                    "проверить"
+                } else {
+                    "последнее слово"
+                }
+                .into())
+            }
+        }
+        let mut model = Recognizer(Vec::new());
+        let mut audio = vec![0.1; 8 * 16000];
+        let cut = 6 * 16000;
+        audio[cut..].fill(-0.1);
+        let (left, right) = preview_cut_text(&mut model, &audio, 0, cut, audio.len()).unwrap();
+        assert_eq!(join_partial(&left, &right), "проверить последнее слово");
+        assert_eq!(model.0, [cut, audio.len() - cut]);
+        let (_, silent) = preview_cut_text(&mut model, &audio, 0, cut, cut - 1600).unwrap();
+        assert!(silent.is_empty());
+        assert_eq!(model.0.len(), 3);
+    }
+
+    #[test]
+    fn preview_boosts_quiet_speech_without_touching_source_or_amplifying_silence() {
+        let audio = vec![0.003; 16000];
+        let boosted = preview_audio(&audio);
+        assert!(boosted[0] > 0.03);
+        assert_eq!(audio[0], 0.003);
+        assert_eq!(preview_audio(&[0.0; 512]), [0.0; 512]);
+    }
+
+    // Compare the exact frame that used to roll back to the last pause.
+    // The full-window decode is a consistency reference, not a human transcript.
+    #[test]
+    #[ignore = "requires local fp32 GigaAM, Silero VAD and private recordings"]
+    fn preview_cut_replay() {
+        let data = std::path::PathBuf::from(std::env::var("VOXFLOW_TEST_DATA_DIR").unwrap());
+        let mut g = crate::gigaam::GigaAm::load_files(
+            &data.join("models").join(crate::gigaam::GIGAAM_FP32_DIR),
+            4,
+            &crate::gigaam::FP32_FILES,
+        )
+        .unwrap();
+        let mut vad = crate::vad::SileroVad::load(&paths::vad_model_path(None)).unwrap();
+        let mut files: Vec<_> = std::fs::read_dir(data.join("dataset"))
+            .unwrap()
+            .flatten()
+            .map(|item| item.path())
+            .filter(|file| file.extension().is_some_and(|ext| ext == "wav"))
+            .collect();
+        files.sort();
+        let mut count = 0;
+        let mut recovered = 0;
+        let (mut before, mut after) = (0., 0.);
+        for file in files.iter().rev() {
+            let samples = read_wav_16k(file);
+            let Some(window) = samples.get(..PREVIEW_SUB_SAMPLES) else {
+                continue;
+            };
+            let speech = speech_track(&mut vad, window);
+            let mut last = 0;
+            let mut gap = None;
+            for (i, voiced) in speech.iter().enumerate() {
+                let pos = (i + 1) * crate::vad::CHUNK;
+                if *voiced {
+                    last = pos;
+                } else if last > 0 && pos - last >= SEG_GAP_MIN_SAMPLES {
+                    gap = Some((pos + last) / 2);
+                }
+            }
+            let Some(cut) = preview_sub_cut(0, window.len(), last, gap) else {
+                continue;
+            };
+            if last <= cut + 1600 {
+                continue;
+            }
+            let reference = g.transcribe(&preview_audio(window)).unwrap();
+            let old = g.transcribe(&window[..cut]).unwrap();
+            let (left, right) = preview_cut_text(&mut g, window, 0, cut, last).unwrap();
+            let Some(original) = crate::wer(&reference, &old) else {
+                continue;
+            };
+            before += original;
+            after += crate::wer(&reference, &join_partial(&left, &right)).unwrap();
+            recovered += usize::from(!right.is_empty());
+            count += 1;
+            if count == 50 {
+                break;
+            }
+        }
+        assert!(count > 0);
+        println!(
+            "cut windows={count} nonempty tails={recovered} word disagreement {:.3} -> {:.3}",
+            before / count as f64,
+            after / count as f64
+        );
+        assert!(after < before);
+    }
+
+    #[test]
+    fn long_silence_does_not_consume_the_next_preview_window() {
+        let start = 2 * 16000;
+        let onset = 42 * 16000;
+        let window = preview_window_start(start, onset);
+        assert_eq!(window, onset - FINAL_ASR_PAD_SAMPLES);
+        assert_eq!(preview_window_start(0, 512), 0);
+        assert_eq!(preview_window_start(start, start + 512), start);
+        assert_eq!(
+            preview_sub_cut(window, onset + 16000, onset + 16000, None),
+            None
+        );
+        assert!(gap_starts_paragraph(true, onset - start));
+    }
 
     #[test]
     fn preview_sleep_subtracts_the_last_asr_pass() {
@@ -6294,7 +6659,7 @@ mod seg_tests {
         )
         .expect("parakeet");
         let expected = english.transcribe(&samples).expect("English transcription");
-        assert!(auto_takes_parakeet("", &expected, samples.len()));
+        assert!(parakeet_auto_final_trusted(&expected));
         let mut preview = AutoLangStt {
             ru: Arc::new(Mutex::new(None)),
             en: Arc::new(Mutex::new(Some(english))),
@@ -6316,35 +6681,79 @@ mod seg_tests {
     #[test]
     fn compacted_final_audio_keeps_paragraph_gap_reachable() {
         assert_eq!(
-            compacted_final_asr_join_silence(PARAGRAPH_GAP_SAMPLES),
+            compacted_final_asr_gap(PARAGRAPH_GAP_SAMPLES),
             PARAGRAPH_GAP_SAMPLES
         );
         assert_eq!(
-            compacted_final_asr_join_silence(PARAGRAPH_GAP_SAMPLES - 1),
-            FINAL_ASR_JOIN_SILENCE_SAMPLES
+            compacted_final_asr_gap(PARAGRAPH_GAP_SAMPLES - 1),
+            FINAL_ASR_JOIN_SAMPLES
         );
         assert!(gap_starts_paragraph(
             true,
-            compacted_final_asr_join_silence(PARAGRAPH_GAP_SAMPLES)
+            compacted_final_asr_gap(PARAGRAPH_GAP_SAMPLES)
         ));
     }
 
     #[test]
+    fn redetecting_speech_at_either_edge_preserves_a_compacted_paragraph() {
+        let silence = PARAGRAPH_GAP_SAMPLES - FINAL_ASR_JOIN_TAIL - FINAL_ASR_JOIN_LEAD;
+        assert!(compacted_gap_starts_paragraph(true, silence));
+        assert!(!compacted_gap_starts_paragraph(false, silence));
+        assert!(!compacted_gap_starts_paragraph(
+            true,
+            FINAL_ASR_JOIN_SAMPLES
+        ));
+        assert!(!gap_starts_paragraph(true, silence)); // raw microphone timing
+    }
+
+    #[test]
     fn compacted_word_fragments_reach_one_local_asr_segment() {
-        let samples = vec![1.0_f32; 40_000];
+        let mut samples = vec![1.0_f32; 40_000];
         let spans = [(4_800, 9_600), (20_000, 24_800)];
+        samples[9_600..20_000].fill(0.0);
 
         let stitched = stitch_final_asr_spans(&samples, &spans);
         let join_start = 9_600;
-        let join_end = join_start + FINAL_ASR_JOIN_SILENCE_SAMPLES;
+        let join_end = join_start + FINAL_ASR_JOIN_SAMPLES;
 
         assert!(stitched[join_start..join_end]
             .iter()
             .all(|sample| *sample == 0.0));
         assert_eq!(stitched[join_end], 1.0);
-        assert!(!local_asr_gap_starts_segment(
-            FINAL_ASR_JOIN_SILENCE_SAMPLES
-        ));
+        assert!(!local_asr_gap_starts_segment(FINAL_ASR_JOIN_SAMPLES));
+    }
+
+    #[test]
+    fn final_pause_keeps_quiet_consonants_without_extending_or_repeating_audio() {
+        for gap in [600 * 16, 2 * 16000, PARAGRAPH_GAP_SAMPLES + 16000] {
+            let left = 16000;
+            let right = left + gap;
+            let mut input = vec![1.0; right + 16000];
+            // Distinct samples at both boundaries expose a shifted or repeated edge.
+            input[left..right].fill(0.5);
+            input[left..left + FINAL_ASR_JOIN_TAIL].fill(0.001);
+            input[right - FINAL_ASR_JOIN_LEAD..right].fill(-0.002);
+            let stitched = stitch_final_asr_spans(&input, &[(0, left), (right, input.len())]);
+            let budget = compacted_final_asr_gap(gap);
+            assert_eq!(stitched.len(), 32000 + budget);
+            assert_eq!(
+                &stitched[..left + FINAL_ASR_JOIN_TAIL],
+                &input[..left + FINAL_ASR_JOIN_TAIL]
+            );
+            assert_eq!(
+                &stitched[left + budget - FINAL_ASR_JOIN_LEAD..],
+                &input[right - FINAL_ASR_JOIN_LEAD..]
+            );
+            assert!(
+                stitched[left + FINAL_ASR_JOIN_TAIL..left + budget - FINAL_ASR_JOIN_LEAD]
+                    .iter()
+                    .all(|&x| x == 0.0)
+            );
+            assert_eq!(
+                local_asr_gap_starts_segment(budget),
+                gap >= PARAGRAPH_GAP_SAMPLES
+            );
+        }
     }
 
     fn live_state_with_draft(mode: &str, draft: &str) -> LiveState {

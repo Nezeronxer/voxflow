@@ -9,6 +9,7 @@ export type OverlayPreviewPayload = {
   settled?: boolean;
   prepared?: boolean;
   processed?: boolean;
+  recognized?: boolean;
 };
 
 export type ResolvedOverlayPreview = {
@@ -30,10 +31,12 @@ export function resolveOverlayPreviewEvent(
   currentSeq: number,
   finalSeq: number,
   payload: OverlayPreviewPayload,
+  previousText = "",
+  preparedSeq = -1,
 ): OverlayPreviewResolution {
   // Части гипотезы нужны для подсветки. Сам текст приходит после локальных правил.
   if (payload.final !== true && payload.prepared !== true &&
-      (status !== "recording" || payload.processed !== true || !payload.text?.trim())) {
+      (payload.processed !== true || !payload.text?.trim())) {
     return { currentSeq, finalSeq, preview: null };
   }
   const seq = payload.seq;
@@ -45,24 +48,15 @@ export function resolveOverlayPreviewEvent(
 
   const isFinal = payload.final === true;
   const isSettled = payload.settled === true;
-  // A detached worker can finish after the final event for the same generation.
-  // Once finalSeq is latched, neither a live nor a settled speculative preview
-  // may replace the exact string that was inserted.
-  if (!isFinal && seq != null && seq === finalSeq) {
-    return { currentSeq: nextSeq, finalSeq, preview: null };
-  }
-  if (status === "transcribing" && !isFinal && payload.prepared !== true) {
-    return { currentSeq: nextSeq, finalSeq, preview: null };
-  }
-  const isSameSeqFinalAfterIdle =
-    isFinal && status === "idle" && seq != null && seq === nextSeq;
+  const exact = isFinal || payload.prepared === true || payload.recognized === true;
+  // A complete recognition may arrive while the optional rewrite is running.
+  // Never regress from the prepared insertion to recognition or a detached tick.
   if (
-    (isFinal || isSettled) &&
-    status !== "recording" &&
-    status !== "transcribing" &&
-    !isSameSeqFinalAfterIdle
+    (!isFinal && (nextSeq === finalSeq || nextSeq === preparedSeq) && nextSeq >= 0) ||
+    (status === "transcribing" && !exact) ||
+    (status === "idle" && !isFinal)
   ) {
-    return { currentSeq: nextSeq, finalSeq, preview: null };
+    return { currentSeq, finalSeq, preview: null };
   }
 
   const committed = (payload.committed ?? "").trim();
@@ -71,11 +65,23 @@ export function resolveOverlayPreviewEvent(
   const payloadText = typeof payload.text === "string" ? payload.text : undefined;
   // A final payload carries the exact inserted string. Preserve every space
   // and line break instead of rebuilding it from the display fragments.
-  const text = isFinal
+  const text = exact
     ? (payloadText ?? combinedFallback)
-    : (payloadText || combinedFallback).trim();
+    : (payloadText?.trim() || combinedFallback);
+  if (!text.trim()) return { currentSeq, finalSeq, preview: null };
+  // Each partial is a complete snapshot. A temporary shorter decode must
+  // not erase words. Allow corrections, including shorter authoritative text.
+  if (!exact && nextSeq === currentSeq && previousText) {
+    const before = wordTokens(previousText);
+    const after = wordTokens(text);
+    if (after.length < before.length ||
+        (after.length === before.length && previousText.startsWith(text) &&
+         text.length < previousText.length)) {
+      return { currentSeq, finalSeq, preview: null };
+    }
+  }
   const chars = Array.from(text);
-  const committedLen = isFinal
+  const committedLen = exact
     ? chars.length
     : Math.min(Array.from(committed).length, chars.length);
 
@@ -114,7 +120,7 @@ export function shouldResetFinalPreviewAfterHold(status: OverlayStatus): boolean
 
 // Слово вместе с хвостовыми пробелами/переносом — единица анимации потока.
 export function wordTokens(text: string): string[] {
-  return text.match(/\S+\s*/g) ?? [];
+  return text.match(/^\s*\S+\s*|\S+\s*/g) ?? [];
 }
 
 // Сколько слов с начала совпало: их узлы плашка оставляет как есть, остальные

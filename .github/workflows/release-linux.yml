@@ -11,6 +11,10 @@ concurrency:
   group: linux-release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # Бинарники должны запускаться и на процессорах без набора инструкций раннера.
+  TRANSCRIBE_CMAKE_ARGS: "-DTRANSCRIBE_X86_CONSERVATIVE=ON"
+
 jobs:
   build-linux:
     name: Linux x64 (deb, rpm, AppImage, pacman)

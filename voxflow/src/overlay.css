@@ -125,6 +125,8 @@
   height: auto;
   min-height: 34px;
   max-height: 196px;
+  /* Words are already available. Do not inherit the idle pill's fade. */
+  transition: none;
   /* 7+18+7 + рамка 2 = 34: одна строка ровно по высоте rec, без скачка. */
   padding: 7px 14px 7px 12px;
   justify-content: flex-start;
@@ -288,10 +290,32 @@
 
 /* ---------- Живой текст (stream) ---------- */
 
+/* A warning shares the existing 180px area with the transcript. Only words
+   scroll, so neither the warning nor the latest word is hidden. */
+.aq-transcript {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 180px;
+}
+.aq-stream-warning {
+  flex: none;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: #e0aa6e;
+  font-size: 11.5px;
+  line-height: 18px; /* leave a whole number of transcript lines */
+}
+
 /* Единственный интерактивный ребёнок капсулы: колесо скроллит хвост. Хвост
    держится снизу автоскроллом из Overlay.tsx (не больше записи scrollTop за кадр). */
 .aq-text {
-  flex: 1;
+  flex: 0 1 auto;
+  min-height: 0;
   min-width: 0;
   max-height: 180px; /* десять строк; остальное доступно прокруткой */
   overflow-y: auto;
@@ -307,10 +331,10 @@
 .aq-text::-webkit-scrollbar {
   display: none;
 }
-/* Новое или переписанное слово проявляется (только компосит), совпавший префикс
-   не трогается. inline-block - чтобы работал сдвиг transform. */
+/* Keep newlines and wrapping in the paragraph's line boxes. An inline-block
+   containing a trailing newline raises its word above the rest of the line. */
 .aq-w {
-  display: inline-block;
+  display: inline;
   animation: aq-w-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
   transition: color 200ms ease-out;
 }
@@ -318,19 +342,11 @@
   color: #f2f2f5;
 }
 .aq-w.volatile {
-  color: #8a8a93;
+  color: #c3c3cd;
 }
 @keyframes aq-w-in {
-  from {
-    opacity: 0;
-    transform: translateY(2px);
-    filter: blur(2px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-    filter: blur(0);
-  }
+  from { opacity: 0.9; }
+  to { opacity: 1; }
 }
 
 /* ---------- Текст latch / notice ---------- */

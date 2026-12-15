@@ -18,6 +18,30 @@ impl Recognizer {
             && self.threads == s.effective_threads()
     }
 
+    // На короткой русской фразе двуязычная GigaAM v4 иногда возвращает
+    // латинскую транслитерацию даже с подсказкой ru. Проверяем только этот случай.
+    pub fn check_short_phrase(
+        &self,
+        samples: &[f32],
+        text: String,
+        russian: impl FnOnce(&[f32]) -> Option<String>,
+    ) -> String {
+        if self.name == "gigaam-v4-e2e-rnnt"
+            && self.language != "en"
+            && samples.len() <= 3 * 16000
+            && crate::engine::parakeet_auto_final_trusted(&text)
+        {
+            if let Some(ru) = russian(samples) {
+                if crate::engine::cyrillic_word_count(&ru) >= 2
+                    && crate::parakeet::is_mostly_cyrillic(&ru)
+                {
+                    return ru;
+                }
+            }
+        }
+        text
+    }
+
     pub fn load(s: &Settings) -> Result<Self> {
         let path = models::selected_file(&s.local_asr_model, &s.language)?;
         let model = Model::load(path).context("Не удалось открыть модель распознавания")?;
@@ -56,6 +80,37 @@ impl LocalStt for Recognizer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "Нужны тестовые файлы из overlay_qa_models.py"]
+    fn bilingual_smoke() {
+        let settings = Settings {
+            local_asr_model: "gigaam-v4-e2e-rnnt".into(),
+            language: "auto".into(),
+            ..Default::default()
+        };
+        let mut model = Recognizer::load(&settings).unwrap();
+        let mut backup = crate::gigaam::GigaAm::load(&crate::paths::data_dir(), 2).unwrap();
+        let english = crate::paths::data_dir().join("jfk.wav");
+        let short_en = &crate::read_wav_mono_16k(english.to_str().unwrap())[..40000];
+        let text = model.transcribe(short_en).unwrap();
+        let checked = model.check_short_phrase(short_en, text.clone(), |samples| {
+            backup.transcribe(samples).ok()
+        });
+        assert_eq!(checked, text);
+        assert!(checked.to_lowercase().contains("fellow"), "{checked}");
+        for (file, expected) in [
+            ("tests/synthetic-ru.wav", "погода"),
+            (english.to_str().unwrap(), "country"),
+            ("tests/synthetic-second-ru.wav", "фраза"),
+        ] {
+            let audio = crate::read_wav_mono_16k(file);
+            let text = model.transcribe(&audio).unwrap();
+            let result =
+                model.check_short_phrase(&audio, text, |samples| backup.transcribe(samples).ok());
+            assert!(result.to_lowercase().contains(expected), "{file}: {result}");
+        }
+    }
 
     #[test]
     #[ignore = "Нужны установленные модели и тестовые WAV в VOXFLOW_ASR_TEST"]

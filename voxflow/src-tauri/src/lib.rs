@@ -745,20 +745,23 @@ pub fn gigaam_selftest(wav_path: &str) {
         cut += 16000;
     }
 
-    // Финал — тем же путём, что и боевой process_utterance: длинное аудио
-    // режется по VAD-паузам на сегменты ≤25 c (engine::gigaam_transcribe_long).
+    // Use the same gain, trimming and pause compaction as process_utterance.
     println!("──────── FINAL ────────");
-    let trimmed = audio::trim_silence(&full16, 16000);
     let vad_arc = std::sync::Arc::new(parking_lot::Mutex::new(Some(vad)));
     let t = Instant::now();
-    let txt = engine::local_transcribe_long(&vad_arc, &trimmed, &mut |seg| g.transcribe(seg))
-        .unwrap_or_default();
+    let (_, compact, _) = engine::prepare_final_audio(&vad_arc, &full16);
+    let txt = if compact.len() < 16000 / 5 {
+        String::new()
+    } else {
+        engine::local_transcribe_long(&vad_arc, &compact, &mut |seg| g.transcribe(seg))
+            .unwrap_or_default()
+    };
     let wall = t.elapsed().as_millis();
     let st = g.last_stats;
     println!("TEXT  : {txt:?}");
     println!(
         "[lat] audio={}мс (последний сегмент: frontend={}мс encoder={}мс decoder={}мс) финал-стенка {} мс",
-        trimmed.len() * 1000 / 16000, st.frontend_ms, st.encoder_ms, st.decoder_ms, wall
+        compact.len() * 1000 / 16000, st.frontend_ms, st.encoder_ms, st.decoder_ms, wall
     );
 }
 
@@ -1610,3 +1613,8 @@ mod lib_tests {
         );
     }
 }
+
+// The native UI test exercises the same payloads and injector queue as the app.
+// Keep its entry points out of ordinary development and distribution builds.
+#[cfg(feature = "overlay-qa")]
+pub use engine::overlay_qa;
