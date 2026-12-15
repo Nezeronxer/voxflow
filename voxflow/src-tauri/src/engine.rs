@@ -1636,7 +1636,7 @@ fn maybe_start_partial_loop(capture: &Capture, ctx: &EngineCtx, target_fp: &Targ
     *ctx.partial.lock() = None;
 
     let mut s = ctx.settings.lock().clone();
-    // Confirmation mode has no speculative recognition, cloud requests or keystrokes.
+    // Final-only dictation has no speculative recognition, requests or keystrokes.
     if s.stream_mode == "never" && !s.cloud_live_draft {
         return;
     }
@@ -4291,6 +4291,8 @@ fn process_utterance(
         return Ok(());
     }
 
+    let current =
+        || ctx.gen.load(Ordering::SeqCst) == my_gen && final_generation_is_current(ctx, my_gen);
     // A local ASR pass can take seconds. If a configured rewrite backend may
     // send text off-device, validate the target again immediately before that
     // possible egress; the earlier cloud-ASR guard is too old by this point.
@@ -4305,13 +4307,16 @@ fn process_utterance(
             current_or_restored_target(ctx, &mut target_fp, "перед удалённым rewrite");
         context_ms += context_started.elapsed().as_millis() as u64;
         let Some(fresh_actx) = fresh_target else {
-            emit_error(
-                &ctx.app,
-                "Окно сменилось до обработки. Текст не отправлен и не вставлен.",
-            );
+            if current() {
+                keep_final_in_clipboard(
+                    ctx,
+                    &text,
+                    "Окно сменилось. Текст в буфере, в облако не отправлен.",
+                );
+            }
             return Ok(());
         };
-        if !final_generation_is_current(ctx, my_gen) {
+        if !current() {
             dbg_log("финал: поколение устарело во время target-check перед rewrite");
             let _ = std::fs::remove_file(&wav);
             return Ok(());
@@ -4349,43 +4354,28 @@ fn process_utterance(
     let llm_eligible =
         !snippet_expanded && !text.trim().is_empty() && final_rewrite_eligible(&s, rewrite_tone);
     let t_llm = Instant::now();
-    let current =
-        || ctx.gen.load(Ordering::SeqCst) == my_gen && final_generation_is_current(ctx, my_gen);
+    let mut fallback = None;
     if llm_eligible {
-        loop {
-            if !current() {
-                return Ok(());
-            }
-            let (processed, used_model, _) = refine_text_with_fallback(
-                &s,
-                RewriteRequest {
-                    actx: &actx,
-                    text: &text,
-                    tone: rewrite_tone,
-                    smart_instruction: smart_instruction.as_deref(),
-                    context_hint: context_hint.as_deref(),
-                    corrections: &corrections,
-                    force: false,
-                },
-            );
-            if used_model {
-                text = processed;
-                break;
-            }
-            // Never present an unverified model answer or silently paste the ASR fallback.
-            if !ask_retry(&ctx.app, my_gen, current)? {
-                return Ok(());
-            }
-            set_status_for_generation(ctx, "transcribing", my_gen, false);
-            if potentially_remote_rewrite(&s) {
-                let Some(fresh) =
-                    current_or_restored_target(ctx, &mut target_fp, "перед повторной обработкой")
-                else {
-                    emit_error(&ctx.app, "Окно сменилось. Повторная обработка отменена.");
-                    return Ok(());
-                };
-                actx = fresh;
-            }
+        if !current() {
+            return Ok(());
+        }
+        let (processed, used_model, failure) = refine_text_with_fallback(
+            &s,
+            RewriteRequest {
+                actx: &actx,
+                text: &text,
+                tone: rewrite_tone,
+                smart_instruction: smart_instruction.as_deref(),
+                context_hint: context_hint.as_deref(),
+                corrections: &corrections,
+                force: false,
+            },
+        );
+        if used_model {
+            text = processed;
+        } else {
+            // Keep the local rules, dictionary and corrections. Never paste a rejected answer.
+            fallback = Some(rewrite_fallback_hint(failure.as_deref()));
         }
     }
     let llm_ms = t_llm.elapsed().as_millis() as u64;
@@ -4431,11 +4421,6 @@ fn process_utterance(
     if !final_generation_is_current(ctx, my_gen) {
         dbg_log("финал: отменён Esc — вставку пропускаем");
         let _ = std::fs::remove_file(&wav);
-        return Ok(());
-    }
-
-    // No target activation, clipboard writes or history commits while waiting for review.
-    if !show_before_insert(&ctx.app, &text, my_gen, lang_badge, current)? {
         return Ok(());
     }
 
@@ -4566,7 +4551,7 @@ fn process_utterance(
             // never-режим или петли не было — поведение как раньше (вставка целиком).
             // Ошибку пробрасываем ПОСЛЕ уборки временного WAV (иначе утечка в tmp).
             if let Err(e) =
-                inject::inject_reviewed(&text, &s.paste_method, &final_target_actx.window_id)
+                inject::inject_to_target(&text, &s.paste_method, &final_target_actx.window_id)
             {
                 dbg_log(&format!("финал: ошибка вставки: {e:#}"));
                 drop(inject_guard);
@@ -4604,7 +4589,7 @@ fn process_utterance(
             &text,
             postprocess::utterance_has_explicit_terminal_punctuation(&raw),
         );
-        emit_final_preview(&ctx.app, &text, my_gen, lang_badge);
+        emit_final_preview(&ctx.app, &text, my_gen, lang_badge, fallback);
     }
     let inject_ms = t_inj.elapsed().as_millis() as u64;
     // Сквозной замер этапов финала: отпускание клавиши → текст в поле.
@@ -5095,30 +5080,57 @@ fn settled_partial_payload(
     })
 }
 
-pub fn emit_final_preview(app: &AppHandle, text: &str, seq: u64, lang: Option<&'static str>) {
-    let _ = app.emit("partial", final_preview_payload(text, seq, lang));
-}
-
-pub fn ask_retry(app: &AppHandle, seq: u64, current: impl Fn() -> bool) -> anyhow::Result<bool> {
-    let mut retry = prepared_partial_payload("Не удалось обработать текст.", seq, None);
-    retry["retry"] = true.into();
-    crate::review::wait(app, retry, current)
-}
-
-pub fn show_before_insert(
+pub fn emit_final_preview(
     app: &AppHandle,
     text: &str,
     seq: u64,
     lang: Option<&'static str>,
-    current: impl Fn() -> bool,
-) -> anyhow::Result<bool> {
-    crate::review::wait(app, prepared_partial_payload(text, seq, lang), current)
+    fallback: Option<&str>,
+) {
+    let mut payload = final_preview_payload(text, seq, lang);
+    if let Some(reason) = fallback {
+        payload["fallback"] = reason.into();
+    }
+    let _ = app.emit("partial", payload);
 }
 
-fn prepared_partial_payload(text: &str, seq: u64, lang: Option<&'static str>) -> serde_json::Value {
-    let mut payload = settled_partial_payload(text, text, seq, lang);
-    payload["prepared"] = true.into();
-    payload
+// Never pass provider messages to the overlay. They can contain text or credentials.
+fn rewrite_fallback_hint(reason: Option<&str>) -> &'static str {
+    let message = reason.unwrap_or_default().to_lowercase();
+    let has = |phrases: &[&str]| phrases.iter().any(|p| message.contains(p));
+    if has(&["proxy", "прокси"]) {
+        "Без ИИ · Проверьте адрес прокси"
+    } else if has(&[
+        "no provider serves",
+        "no longer available",
+        "no endpoints found",
+        "invalid model",
+        "api error 404",
+    ]) {
+        "Без ИИ · Выберите доступную модель"
+    } else if has(&[
+        "api error 401",
+        "api error 403",
+        "invalid api key",
+        "не задан ключ",
+    ]) {
+        "Без ИИ · Проверьте ключ и доступ"
+    } else if has(&["api error 402", "insufficient credits"]) {
+        "Без ИИ · Проверьте баланс"
+    } else if has(&["api error 429", "rate limit"]) {
+        "Без ИИ · Лимит запросов"
+    } else if has(&["не ответила за", "timeout", "timed out"]) {
+        "Без ИИ · Время ожидания истекло"
+    } else if has(&[
+        "потеряла часть текста",
+        "добавила содержание",
+        "контекста",
+        "лимиту токенов",
+    ]) {
+        "Без ИИ · Правка отклонена"
+    } else {
+        "Без ИИ · Модель не ответила"
+    }
 }
 
 /// Настроенный бэкенд — и есть согласие ждать модель: она исправляет ослышки
@@ -5138,16 +5150,24 @@ mod overlay_event_tests {
     use super::*;
 
     #[test]
-    fn prepared_preview_is_distinct_from_a_silence_draft() {
-        let payload = prepared_partial_payload("Текст для вставки.", 44, Some("ru"));
-        assert_eq!(payload["prepared"], true);
-        assert_eq!(payload["text"], "Текст для вставки.");
-        assert_eq!(payload["committed"], payload["text"]);
-        assert_ne!(payload["final"], true);
-        assert_ne!(
-            settled_partial_payload("Черновик", "", 44, None)["prepared"],
-            true
-        );
+    fn rewrite_failure_explains_the_local_result_without_echoing_private_data() {
+        for (failure, hint) in [
+            ("curl: (5) Unsupported proxy syntax", "прокси"),
+            (
+                "Rewrite API error: no provider serves this model anymore",
+                "модель",
+            ),
+            ("Rewrite API error 401: sensitive", "ключ"),
+            ("Rewrite API error 402: sensitive", "баланс"),
+            ("Rewrite API error 429: sensitive", "Лимит"),
+            ("Модель не ответила за 20 с", "ожидания"),
+            ("модель добавила содержание", "отклонена"),
+            ("sensitive", "не ответила"),
+        ] {
+            let result = rewrite_fallback_hint(Some(failure));
+            assert!(result.contains(hint));
+            assert!(!result.contains("sensitive"));
+        }
     }
 
     #[test]

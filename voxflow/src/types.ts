@@ -354,7 +354,7 @@ export interface TranscriptEvent {
 // "ru"/"en" → бейдж RU/EN. Незнакомое значение трактуется как null.
 export type DetectedLang = "ru" | "en" | null;
 
-// Локальная обработка не разрешает показ. Подтверждение относится только к reviewId.
+// Плашка показывает только итог после успешной вставки.
 export interface PartialEvent {
   text?: string;
   committed?: string;
@@ -362,9 +362,7 @@ export interface PartialEvent {
   processed?: boolean;
   recognized?: boolean;
   settled?: boolean;
-  prepared?: boolean;
-  reviewId?: number;
-  retry?: boolean;
+  fallback?: string | null;
   final?: boolean;
   seq?: number;
   lang?: DetectedLang;

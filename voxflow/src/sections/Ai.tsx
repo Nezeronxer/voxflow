@@ -241,7 +241,7 @@ export default function Ai({
           label="Нейросеть для текста"
           hint={
             aiOff
-              ? "Выключена — перед подтверждением применяются только локальные правила"
+              ? "Перед вставкой применяются только локальные правила"
               : "Какая нейросеть обрабатывает текст"
           }
         >
@@ -493,7 +493,9 @@ export default function Ai({
             {isOpenRouter || catalog.length > 0 ? (
               <Field icon="cube"
                 label="Модель"
-                hint={catalogNote ?? (isOpenRouter
+                hint={isOpenRouter && catalog.length > 0 && settings.rewrite_model && !catalog.some(m => m.value === settings.rewrite_model)
+                  ? "Выбранной модели нет в каталоге OpenRouter. Выберите другую модель."
+                  : catalogNote ?? (isOpenRouter
                   ? `Встроенный список от ${openrouterCatalog.updated}. Загружаю актуальные модели и цены…`
                   : `Base URL: ${rewriteProvider.baseUrl}`)}
               >
@@ -591,7 +593,7 @@ export default function Ai({
         <>
         <Field icon="timer"
           label="Ждать ответ нейросети, с"
-          hint="Если модель не ответит, обработку можно повторить"
+          hint="Если модель не ответит, вставится текст после локальной обработки"
         >
           <input
             type="number"

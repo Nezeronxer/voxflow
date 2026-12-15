@@ -334,18 +334,17 @@
   min-width: 0;
   max-height: 180px; /* десять строк; остальное доступно прокруткой */
   overflow-y: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 18px;
   font-weight: 450;
   color: #f2f2f5;
-  cursor: grab;
+  cursor: default;
 }
-.aq-text::-webkit-scrollbar {
-  display: none;
-}
+.aq-text::-webkit-scrollbar { width: 6px; }
+.aq-text::-webkit-scrollbar-thumb { background: #a7dfff91; border-radius: 6px; }
 /* Keep newlines and wrapping in the paragraph's line boxes. An inline-block
    containing a trailing newline raises its word above the rest of the line. */
 .aq-w {
@@ -399,42 +398,3 @@
     opacity: 0.6;
   }
 }
-
-/* Review keeps actions in view even when the transcript is long. */
-.aq-review {
-  min-width: 256px;
-  width: 400px;
-  padding: 12px 14px;
-  gap: 0;
-}
-.aq-review .aq-bars { display: none; }
-.aq-review .aq-transcript { max-height: 170px; }
-.aq-review .aq-text {
-  cursor: default;
-  scrollbar-width: thin;
-  font-size: 14px;
-  line-height: 21px;
-}
-.aq-review .aq-text::-webkit-scrollbar { display: block; width: 6px; }
-.aq-review .aq-text::-webkit-scrollbar-thumb { background: #a7dfff91; border-radius: 6px; }
-.aq-review-actions {
-  display: flex;
-  flex: none;
-  justify-content: flex-end;
-  gap: 8px;
-  padding-top: 10px;
-}
-.aq-review-actions button {
-  cursor: pointer;
-  pointer-events: auto;
-  color: #eff8ff;
-  border: 1px solid #c9e6ff55;
-  border-radius: 10px;
-  background: #ffffff0e;
-  font: 550 13px/18px var(--font);
-  padding: 6px 15px;
-}
-.aq-review-actions button.aq-accept { background: #9ce4ff; color: #082f4e; border-color: transparent; }
-.aq-review-actions button:hover { filter: brightness(1.1); }
-.aq-review-actions button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
-.aq-review-actions button:disabled { cursor: wait; opacity: .65; }

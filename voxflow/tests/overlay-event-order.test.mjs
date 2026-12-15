@@ -65,9 +65,9 @@ test("a detached settled preview cannot replace the final text for the same seq"
   assert.equal(lateSettled.preview, null);
 });
 
-test("after Stop a detached silence preview cannot overwrite the prepared insertion", () => {
+test("a completed insert is stable against late events", () => {
   const prepared = previewState.resolveOverlayPreviewEvent("transcribing", 43, -1, {
-    text: "Исправленный итог.", settled: true, prepared: true, seq: 43,
+    text: "Исправленный итог.", final: true, seq: 43,
   });
   assert.equal(prepared.preview.text, "Исправленный итог.");
   const late = previewState.resolveOverlayPreviewEvent("transcribing", 43, -1, {
@@ -132,7 +132,7 @@ test("recording preview never starts background AI rewriting", async () => {
   assert.doesNotMatch(engine, /voxflow-preview-ai|struct LivePreview/);
 });
 
-test("the approved final stays readable after insertion", () => {
+test("the automatic final stays readable after insertion", () => {
   assert.equal(previewState.finalPreviewHoldMs("Да."), 6000);
   assert.equal(previewState.finalPreviewHoldMs("а".repeat(160)), 10000);
   assert.equal(previewState.finalPreviewHoldMs("а".repeat(2000)), 20000);
@@ -151,18 +151,18 @@ test("капсула не показывает черновики, даже с �
     { ...raw, processed: true }).preview, null);
 });
 
-test("no reconstructed fragments or stale approval after insertion", () => {
+test("no prepared text or stale events before or after insertion", () => {
   const resolve = previewState.resolveOverlayPreviewEvent;
   assert.equal(resolve("transcribing", 8, -1, { seq: 8, prepared: true, committed: "draft" }).preview, null);
   assert.equal(resolve("transcribing", 8, 8, { seq: 8, prepared: true, text: "again" }).preview, null);
   assert.equal(resolve("transcribing", 9, -1, { seq: 8, prepared: true, text: "late" }).preview, null);
-  assert.equal(resolve("transcribing", 8, -1, { seq: 8, prepared: true, text: "  Текст.\n" }).preview.text, "  Текст.\n");
+  assert.equal(resolve("transcribing", 8, -1, { seq: 8, prepared: true, text: "  Текст.\n" }).preview, null);
 });
 
-test("whitespace commands have a readable confirmation and receipt", () => {
+test("whitespace commands have a readable receipt", () => {
   for (const [text, label] of [["\n", "Новая строка"], ["\n\n", "Новый абзац"]]) {
     const resolve = previewState.resolveOverlayPreviewEvent;
-    assert.equal(resolve("transcribing", 10, -1, { seq: 10, prepared: true, text }).preview.text, label);
+    assert.equal(resolve("transcribing", 10, -1, { seq: 10, prepared: true, text }).preview, null);
     assert.equal(resolve("idle", 10, -1, { seq: 10, final: true, text }).preview.text, label);
   }
 });

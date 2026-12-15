@@ -2,8 +2,8 @@ import { useState } from "react";
 import Overlay from "./Overlay";
 
 const modes = [
-  ["idle", "Ожидание"], ["recording", "Запись"], ["stream", "Проверка текста"],
-  ["long", "Длинная фраза"], ["processing", "Обработка"], ["retry", "Повтор"], ["final", "Итог"], ["error", "Ошибка"],
+  ["idle", "Ожидание"], ["recording", "Запись"], ["stream", "Вставлено"],
+  ["long", "Длинная фраза"], ["processing", "Обработка"], ["fallback", "Без ИИ"], ["error", "Ошибка"],
 ];
 
 export default function OverlayReview() {

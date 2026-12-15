@@ -86,7 +86,7 @@ test("drafts of every length stay hidden even after a pause", () => {
   }
 });
 
-test("unrefined recognition stays hidden before and after review", () => {
+test("unrefined recognition stays hidden before and after automatic insertion", () => {
   const text = "  Всё готово.\n\nДа.  ";
   const recognition = {seq: 7, processed: true, recognized: true, settled: true, text};
   const result = resolve("transcribing", 7, -1, recognition);
@@ -94,7 +94,7 @@ test("unrefined recognition stays hidden before and after review", () => {
   assert.equal(previewState.wordTokens(text).join(""), text);
   assert.equal(result.finalSeq, -1);
   const prepared = resolve("transcribing", 7, -1, {seq: 7, prepared: true, text: " Да. "});
-  assert.equal(prepared.preview.text, " Да. ");
+  assert.equal(prepared.preview, null);
   assert.equal(resolve("transcribing", 7, -1, recognition).preview, null);
   assert.equal(resolve("idle", 7, -1, {seq: 7, final: true, text: " Да. "}).preview.text, " Да. ");
   assert.equal(resolve("idle", 7, -1, {seq: 7, text: "эхо"}).preview, null);

@@ -6,7 +6,7 @@
 // Состояния капсулы (классы aq-* в overlay.css):
 //   idle   - тонкая приглушённая полоска, при наведении подсказка с клавишей;
 //   rec    - 5 белых полосок по громкости ("level") + метка моделей (распознавание · ИИ);
-//   stream - готовый текст с кнопками подтверждения или результат вставки;
+//   stream - уже вставленный итог диктовки;
 //   trans  - три точки с бегущей волной яркости;
 //   latch  - подтверждение двойного тапа одной строкой;
 //   notice - краткое предупреждение (no_model / error) поверх любого состояния.
@@ -140,35 +140,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
   const textRef = useRef("");
   const committedLenRef = useRef(0);
   const tokensRef = useRef<string[]>([]);
-  const [review, setReview] = useState<{ id: number; retry: boolean } | null>(null);
-  const lastReview = useRef(0);
-  const blockTapUntil = useRef(0);
-  const [deciding, setDeciding] = useState(false);
-  const decide = async (accept: boolean) => {
-    if (!review || deciding || (accept && performance.now() < blockTapUntil.current)) return;
-    // The next click of a double-click can land on the receipt or a very fast retry.
-    blockTapUntil.current = performance.now() + 550;
-    const { id } = review;
-    setDeciding(true);
-    try {
-      if (IS_TAURI_RUNTIME && !await invoke<boolean>("review_decision", { id, accept })) return;
-      if (lastReview.current !== id) return;
-      setReview(null);
-      if (!accept || review.retry) {
-        textRef.current = "";
-        committedLenRef.current = 0;
-        paintWords();
-      }
-      if (!IS_TAURI_RUNTIME) {
-        statusRef.current = "idle";
-        setStatus("idle");
-      }
-    } catch {
-      setNotice("Не удалось подтвердить. Попробуйте ещё раз.");
-    } finally {
-      if (lastReview.current === id) setDeciding(false);
-    }
-  };
+  const [fallback, setFallback] = useState<string | null>(null);
   const wordsHostRef = useRef<HTMLSpanElement | null>(null);
   const hasPreviewRef = useRef(false);
   const [hasPreview, setHasPreview] = useState(false);
@@ -272,24 +244,18 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
       if (demo === "recording") {
         statusRef.current = "recording";
         setStatus("recording");
-      } else if (demo === "processing" || demo === "retry" || demo === "stream" || demo === "long") {
+      } else if (demo === "processing") {
         statusRef.current = "transcribing";
         setStatus("transcribing");
       } else if (demo === "error") {
         setNotice("Не удалось вставить текст");
-      }
-      if (demo === "final") {
+      } else if (demo === "stream" || demo === "fallback" || demo === "final" || demo === "long") {
         finalHoldRef.current = true;
         setFinalHold(true);
-      }
-      if (demo === "stream" || demo === "retry" || demo === "final" || demo === "long") {
-        if (demo !== "final") {
-          lastReview.current = 1;
-          setReview({ id: 1, retry: demo === "retry" });
-        }
+        if (demo === "fallback") setFallback("Без ИИ · Выберите доступную модель");
         textRef.current = demo === "long"
           ? "Проверь, как работает диктовка на русском и английском языках. После паузы начни новый абзац.\n\nСохрани результат в истории и отправь мне короткий отчёт с результатами тестирования."
-          : demo === "retry" ? "Не удалось обработать текст." : "Добавь автоматические тесты для Windows.";
+          : "Добавь автоматические тесты для Windows.";
         committedLenRef.current = Array.from(textRef.current).length;
         paintWords();
       }
@@ -360,6 +326,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
       finalHoldTimer.current = null;
       finalHoldRef.current = false;
       setFinalHold(false);
+      setFallback(null);
     };
 
     // --- rAF-цикл громкости: устойчивое экспоненциальное сглаживание полосок.
@@ -457,10 +424,6 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
         currentSeqRef.current = seq;
         if (seq > levelSeqRef.current) levelSeqRef.current = seq;
       }
-      if (newSession || v === "idle") {
-        setReview(null);
-        setDeciding(false);
-      }
       if (v === "recording" && typeof p === "object" && p?.latched === true) {
         showLatch();
       }
@@ -472,7 +435,6 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
         // Повторный status=recording внутри одной диктовки не имеет права стирать
         // уже показанный partial. Полный сброс делаем только на реальном входе.
         if (newSession || prev !== "recording") {
-          blockTapUntil.current = 0;
           endFinalHold();
           // A previous error can outlive a whole short retry and hide its words.
           if (noticeTimer.current) clearTimeout(noticeTimer.current);
@@ -502,8 +464,6 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
     });
 
     const offPartial = subscribe<PartialEvent>("partial", (e) => {
-      const id = e.payload.reviewId;
-      if (e.payload.prepared && (!id || !Number.isSafeInteger(id) || id <= lastReview.current)) return;
       const resolved = resolveOverlayPreviewEvent(
         statusRef.current,
         currentSeqRef.current,
@@ -514,19 +474,9 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
       finalSeqRef.current = resolved.finalSeq;
       const preview = resolved.preview;
       if (preview == null) return;
-      if (e.payload.prepared && id) {
-        lastReview.current = id;
-        setDeciding(false);
-        setReview({ id, retry: e.payload.retry === true });
-        setNotice(null);
-        clearLatch();
-        showText(preview.text, preview.committedLen);
-        stopScrollRaf();
-        if (scrollRef.current) scrollRef.current.scrollTop = 0;
-        return;
-      }
       if (preview.isFinal) {
-        setReview(null);
+        clearLatch();
+        setFallback(e.payload.fallback ?? null);
         showText(preview.text, preview.committedLen);
         finalHoldRef.current = true;
         setFinalHold(true);
@@ -623,7 +573,8 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
       : mode === "rec" || mode === "trans"
         ? overlayMetaLabel(model, ai)
         : null;
-  const showOffline = offline && mode === "stream" && !review;
+  const showOffline = offline && mode === "stream";
+  const banner = fallback || notice;
 
   const pillHitRect = () => {
     const rect = pillRef.current?.getBoundingClientRect();
@@ -776,7 +727,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
     });
   };
   const onPillPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || performance.now() < blockTapUntil.current || (e.target as Element).closest("button, .aq-review .aq-text")) return;
+    if (e.button !== 0 || (e.target as Element).closest(".aq-text")) return;
     if (!pointInPillHit(e.clientX, e.clientY)) return;
     const fromPill = !!pillRef.current?.contains(e.target as Node);
     const pixelRatio = window.devicePixelRatio || 1;
@@ -854,7 +805,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
           clampLayerToViewport();
           saveLayerPosition();
         } else if (p.fromPill && elapsed < 550) {
-          if (!review) await invoke("overlay_click").catch(() => {});
+          await invoke("overlay_click").catch(() => {});
         }
         return;
       }
@@ -868,7 +819,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
         await applyManualDrag(p, false);
         await invoke("overlay_commit_position").catch(() => {});
       } else if (p.fromPill && elapsed < 550) {
-        if (!review) await invoke("overlay_click").catch(() => {});
+        await invoke("overlay_click").catch(() => {});
       }
     };
     void finish();
@@ -911,7 +862,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
         data-scale={overlayScale.toFixed(2)}
       >
         <div
-          className={`aq-pill aq-${mode}${metaLabel || showOffline ? " aq-has-meta" : ""}${review ? " aq-review" : ""}`}
+          className={`aq-pill aq-${mode}${metaLabel || showOffline ? " aq-has-meta" : ""}`}
           ref={pillRef}
           data-mode={mode}
           data-status={status}
@@ -951,19 +902,11 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
               ))}
             </span>
             <div className="aq-transcript">
-              {notice && <span className="aq-stream-warning" role="status" title={notice}>{notice}</span>}
+              {banner && <span className="aq-stream-warning" role="status" title={banner}>{banner}</span>}
               <div className="aq-text" ref={scrollRef}>
                 {/* Слова пишет paintWords напрямую; React детей не рендерит. */}
                 <span ref={attachWordsHost} />
               </div>
-              {review && (
-                <div className="aq-review-actions" key={review.id} onPointerDown={(e) => e.stopPropagation()}>
-                  <button type="button" disabled={deciding} onClick={() => void decide(false)}>Отмена</button>
-                  <button type="button" className="aq-accept" disabled={deciding} onClick={() => void decide(true)}>
-                    {review.retry ? "Повторить" : "Вставить"}
-                  </button>
-                </div>
-              )}
             </div>
           </>
         ) : null}

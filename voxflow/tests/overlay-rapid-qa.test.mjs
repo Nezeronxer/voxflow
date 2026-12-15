@@ -33,15 +33,13 @@ test("100 sequential sessions reject stale event permutations after their final"
     const prepared = resolve(
       "transcribing", seq, -1,
       { text: draft, prepared: true, seq },
-      "", seq - 1,
     );
-    assert.equal(prepared.preview?.text, draft, `prepared session ${session}`);
+    assert.equal(prepared.preview, null, `prepared session ${session}`);
 
     const finalText = `session ${session} final`;
     const final = resolve(
       "transcribing", prepared.currentSeq, prepared.finalSeq,
       { text: finalText, final: true, seq },
-      prepared.preview.text, seq,
     );
     assert.equal(final.preview?.text, finalText, `final session ${session}`);
     assert.equal(final.finalSeq, seq);
@@ -54,7 +52,7 @@ test("100 sequential sessions reject stale event permutations after their final"
       const event = events[(i + offset) % events.length];
       const rejected = resolve(
         "transcribing", final.currentSeq, final.finalSeq,
-        event, final.preview.text, seq,
+        event,
       );
       assert.equal(rejected.preview, null, `stale event ${i}, session ${session}`);
       assert.equal(rejected.currentSeq, final.currentSeq);

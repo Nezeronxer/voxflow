@@ -758,9 +758,13 @@ fn parse_curl_chat(out: std::process::Output, timeout_s: u64) -> Result<String> 
                 "Модель рерайта не ответила за {timeout_s} с. Увеличьте таймаут ИИ в настройках"
             ));
         }
-        // curl упал без тела (сеть/нет прокси) — stderr безопасен (без ключа).
-        let err = String::from_utf8_lossy(&out.stderr);
-        return Err(anyhow!("curl завершился с ошибкой: {}", err.trim()));
+        if matches!(out.status.code(), Some(5 | 97)) {
+            return Err(anyhow!("Не удалось подключиться к прокси"));
+        }
+        return Err(anyhow!(
+            "Нет соединения с сервисом обработки ({})",
+            out.status
+        ));
     }
 
     let v: serde_json::Value =
@@ -789,6 +793,9 @@ fn parse_chat_completion(v: &serde_json::Value) -> Result<String> {
             .and_then(|m| m.as_str())
             .or_else(|| err.as_str())
             .unwrap_or("неизвестная ошибка рерайта");
+        if let Some(code) = err.get("code").and_then(|c| c.as_u64()) {
+            return Err(anyhow!("Rewrite API error {code}: {msg}"));
+        }
         return Err(anyhow!("Rewrite API error: {msg}"));
     }
 
@@ -857,6 +864,16 @@ fn looks_like_reasoning(out: &str, input: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retired_model_is_an_api_failure_with_a_status_code() {
+        let error = parse_chat_completion(&serde_json::json!({
+            "error": { "code": 404, "message":"No provider serves this model anymore" }
+        }))
+        .unwrap_err();
+        assert!(is_api_error(&error));
+        assert!(error.to_string().contains("404"));
+    }
 
     #[test]
     fn model_catalog_accepts_openai_and_gemini_shapes() {

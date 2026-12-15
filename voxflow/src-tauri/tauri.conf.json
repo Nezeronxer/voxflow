@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "VoxFlow",
-  "version": "3.0.3",
+  "version": "3.0.4",
   "identifier": "com.nezeronxer.voxflow.macos",
   "build": {
     "beforeDevCommand": "node ./node_modules/vite/bin/vite.js",
@@ -52,7 +52,7 @@
     "copyright": "© 2026 VoxFlow",
     "category": "Productivity",
     "shortDescription": "Локальный голосовой ввод",
-    "longDescription": "VoxFlow — локальная диктовка: горячая клавиша → речь → проверка текста → вставка. Локальный режим работает по умолчанию; облачные провайдеры подключаются только со своим ключом.",
+    "longDescription": "VoxFlow — локальная диктовка: горячая клавиша → речь → обработка → автоматическая вставка. Локальный режим работает по умолчанию; облачные провайдеры подключаются только со своим ключом.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

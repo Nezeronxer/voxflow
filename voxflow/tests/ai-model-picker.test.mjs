@@ -61,3 +61,9 @@ test("empty model has an honest placeholder and a catalog retry action", () => {
   assert.match(picker(html) ?? "", /value="" selected/);
   assert.match(html, /Обновить список/);
 });
+
+test("the offline OpenRouter list offers Flash Lite and excludes the retired original", () => {
+  const options = picker(render({rewrite_model: "google/gemini-2.5-flash-lite"}));
+  assert.match(options, /value="google\/gemini-2\.5-flash-lite" selected/);
+  assert.doesNotMatch(options, /value="google\/gemini-2\.5-flash"/);
+});

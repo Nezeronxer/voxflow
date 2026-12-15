@@ -462,10 +462,10 @@ pub fn inject(text: &str, method: &str) -> Result<()> {
 /// Ctrl+V или прочитало буфер слишком поздно, пользователь всё равно может
 /// вручную нажать Ctrl+V и получить последний надиктованный текст.
 pub fn inject_keep_clipboard(text: &str, method: &str) -> Result<()> {
-    inject_reviewed(text, method, "")
+    inject_to_target(text, method, "")
 }
 
-pub fn inject_reviewed(text: &str, method: &str, window_id: &str) -> Result<()> {
+pub fn inject_to_target(text: &str, method: &str, window_id: &str) -> Result<()> {
     if text.is_empty() {
         return Ok(());
     }

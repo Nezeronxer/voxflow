@@ -111,7 +111,7 @@ pub struct Settings {
     pub tone_by_app: bool,
     /// Потоков для whisper (0 = авто).
     pub threads: u32,
-    /// Поле старых профилей. До подтверждения диктовки ввод отключён.
+    /// Поле старых профилей. Ввод во время записи отключён.
     pub stream_mode: String,
 
     // --- Облачный STT (основной движок поверх локального распознавания) — D-022 ---
@@ -305,7 +305,7 @@ impl Default for Settings {
 
 impl Settings {
     pub fn normalize_user_values(&mut self) {
-        // Legacy streaming preferences must never type before the user approves the result.
+        // Legacy streaming preferences must never type unfinished dictation.
         self.stream_mode = "never".into();
         self.cloud_live_draft = false;
         // Переключатель «Распознавать речь через Gemini» убран из интерфейса:

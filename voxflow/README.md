@@ -25,7 +25,7 @@ From the repository root:
 cargo fmt --manifest-path voxflow/src-tauri/Cargo.toml --all -- --check
 cargo clippy --locked --manifest-path voxflow/src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --locked --manifest-path voxflow/src-tauri/Cargo.toml --lib
-python3 script/check_versions.py --tag v3.0.3
+python3 script/check_versions.py --tag v3.0.4
 ```
 
 ## Packaging
@@ -104,16 +104,16 @@ produces an error naming the package for your distribution.
 |---|---|---|
 | `xprop` | x11-utils / xorg-x11-utils / xorg-xprop / xprop | X11: active window, Ctrl+Shift+V in terminals |
 | `pactl` | pulseaudio-utils / pulseaudio-utils / libpulse / pulseaudio-utils | mute system output while dictating (PulseAudio and PipeWire) |
-| `hyprctl` | included with Hyprland | Check the original window and paste approved dictation |
+| `hyprctl` | included with Hyprland | Check the original window and paste the finished dictation |
 | `wtype` | wtype (all four) | Wayland typing and shortcuts on Sway, Hyprland and river |
 | `ydotool` | ydotool (all four) | Wayland text insertion on GNOME and KDE (needs `ydotoold` and access to `/dev/uinput`) |
 
 ### X11
 
 XRecord handles the global hotkey. Hold it to talk or double-tap to latch.
-Review the finished text in the overlay and click **Вставить** to paste it.
+After processing, VoxFlow inserts the final text automatically and shows it in the overlay.
 VoxFlow uses Ctrl+V or, with `xprop` and a recognized terminal, Ctrl+Shift+V.
-The approved text stays on the clipboard. **Отмена** and Esc leave it untouched.
+The final text stays on the clipboard. Press Esc during recording or processing to cancel.
 
 ### Wayland
 
@@ -132,16 +132,16 @@ Wayland deliberately forbids global key capture and synthetic input, so:
   - `voxflow --cancel` aborts a dictation.
   For an AppImage use `/path/to/VoxFlow.AppImage --toggle`. The XDG
   GlobalShortcuts portal is not used.
-- **Confirmation.** VoxFlow shows the finished text after processing.
-  **Вставить** pastes it once. **Отмена** cancels the dictation.
-  When processing fails, **Повторить** retries the same phrase and shows the result for review.
+- **Automatic paste.** Only the final text appears in the field and overlay.
+  If the AI service fails or its response fails validation, VoxFlow inserts the
+  result of local formatting and dictionary corrections and displays a short notice.
 - **Hyprland.** For clipboard paste, VoxFlow uses `hyprctl` to check the active
   process and window before sending Ctrl+V or Ctrl+Shift+V to a recognized terminal.
-  If focus has moved to another window, the approved text stays on the clipboard
+  If focus has moved to another window, the processed text stays on the clipboard
   for manual paste. The check cannot distinguish fields inside the same window.
 - **Other Wayland sessions.** Install `wtype` on Sway or river, or `ydotool` on
-  GNOME or KDE. Window and terminal detection may be unavailable. Check focus
-  before clicking **Вставить**. Single-line dictation can also use the `type` method.
+  GNOME or KDE. Window and terminal detection may be unavailable. Keep the target field
+  focused until insertion finishes. Single-line dictation can also use the `type` method.
 - **Overlay.** On compositors with layer-shell support, the overlay stays above
   other windows without taking keyboard focus. Drag its edge to reposition it.
   On X11 and GNOME, positioning depends on the window manager.
@@ -153,7 +153,7 @@ package and its matching `SHA256SUMS-linux.txt`, run:
 
 ```sh
 grep -E '^[0-9a-f]{64}  VoxFlow-3\.0\.2-linux-x64\.pkg\.tar\.zst$' SHA256SUMS-linux.txt | sha256sum --check - &&
-  sudo pacman -U ./VoxFlow-3.0.3-linux-x64.pkg.tar.zst
+  sudo pacman -U ./VoxFlow-3.0.4-linux-x64.pkg.tar.zst
 ```
 
 The AppImage replaces itself with the verified release asset
@@ -183,7 +183,7 @@ Settings button opens the release page: install the new package with `apt`,
 Для проверки капсулы и вставки на Windows, macOS и Linux запустите CI вручную
 на нужной ветке. Тесты используют отдельный каталог, две синтетические фразы на русском
 и [английский образец whisper.cpp](https://github.com/ggml-org/whisper.cpp/blob/master/samples/jfk.wav).
-Они проверяют распознавание, отсутствие черновиков, прокрутку, отмену и однократную вставку после подтверждения.
+Они проверяют распознавание, отсутствие черновиков, прокрутку, однократную автоматическую вставку и совпадение текста в поле и плашке.
 
 Для сравнения моделей в Linux и macOS укажите тестовый каталог данных с подкаталогом
 `models` и папку WAV с файлами `ru-*.wav` и `en-*.wav`. Команда выполняется из `voxflow/src-tauri`.

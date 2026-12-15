@@ -27,11 +27,12 @@ fn check(app: &AppHandle, results: &Receiver<bool>, text: &str, insert: bool) ->
             const words = Array.from(document.querySelectorAll('.aq-w'));
             const shown = words.map(w => w.textContent).join('');
             let ok = shown === expected && words.every(w => w.getClientRects().length && +getComputedStyle(w).opacity > 0);
+            ok = ok && !document.querySelector('.aq-pill button');
             if (insert) {{
               const viewport = document.querySelector('.aq-text');
-              const button = document.querySelector('.aq-accept');
-              const rect = button?.getBoundingClientRect();
-              ok = ok && button?.textContent.trim() === 'Вставить' && rect?.height > 0 &&
+              const receipt = document.querySelector('.aq-meta');
+              const rect = receipt?.getBoundingClientRect();
+              ok = ok && receipt?.textContent.includes('Вставлено') && rect?.height > 0 &&
                 rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
               if (viewport) viewport.scrollTop = viewport.scrollHeight;
               const last = [...words].reverse().find(w => w.textContent.trim());
@@ -277,86 +278,18 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
             })()"#,
             )?;
         }
-        let start = Instant::now();
-        let attempts: &[(bool, bool)] = match index {
-            0 => &[(false, false), (false, true)],
-            4 => &[(true, true), (false, true)],
-            _ => &[(false, true)],
-        };
-        for &(retry, accept) in attempts {
-            let worker = app.clone();
-            let ready = text.clone();
-            let (tx, rx) = mpsc::channel();
-            thread::spawn(move || {
-                let _ = tx.send(if retry {
-                    ask_retry(&worker, seq, || true)
-                } else {
-                    show_before_insert(&worker, &ready, seq, None, || true)
-                });
-            });
-            let window = app.get_webview_window("overlay").context("overlay")?;
-            window.eval(r#"(() => {
-                const deadline = performance.now() + 4500;
-                function waitReady() {
-                    const button = document.querySelector('.aq-accept');
-                    if (button && !button.disabled || performance.now() > deadline) {
-                        window.__TAURI_INTERNALS__.invoke('qa_result', { value: !!button && !button.disabled });
-                    } else requestAnimationFrame(waitReady);
-                }
-                waitReady();
-            })()"#)?;
+        app.emit(
+            "partial",
+            json!({"prepared":true,"reviewId":seq,"text":"Черновик","seq":seq}),
+        )?;
+        check(app, &results, "", false)?;
+        if !hosted_paste() {
             ensure!(
-                results.recv_timeout(Duration::from_secs(6))?,
-                "missing confirmation buttons"
+                dry_log().len() == index,
+                "paste during recording or processing"
             );
-            if index == 0 && !accept {
-                thread::sleep(Duration::from_millis(2200));
-            }
-            ensure!(
-                matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)),
-                "automatic decision"
-            );
-            if !hosted_paste() {
-                ensure!(dry_log().len() == index, "paste before confirmation");
-            }
-            let expected = if retry {
-                "Не удалось обработать текст."
-            } else {
-                text
-            };
-            check(app, &results, expected, !retry)?;
-            app.emit(
-                "partial",
-                json!({"processed":true,"recognized":true,"seq":seq,"text":"старое"}),
-            )?;
-            check(app, &results, expected, !retry)?;
-            if retry {
-                window.eval(
-                    r#"window.__TAURI_INTERNALS__.invoke('qa_result', {
-                    value: document.querySelector('.aq-accept').textContent.trim() === 'Повторить'
-                })"#,
-                )?;
-                ensure!(
-                    results.recv_timeout(Duration::from_secs(5))?,
-                    "missing retry action"
-                );
-            }
-            window.eval(if accept {
-                "document.querySelector('.aq-accept').click()"
-            } else {
-                "document.querySelector('.aq-review-actions button').click()"
-            })?;
-            ensure!(
-                rx.recv_timeout(Duration::from_secs(6))?? == accept,
-                "wrong decision"
-            );
-            if !accept || retry {
-                check(app, &results, "", false)?;
-                // The following decision is a separate gesture, outside the double-click window.
-                thread::sleep(Duration::from_millis(600));
-            }
         }
-        let elapsed = start.elapsed().as_millis();
+        let start = Instant::now();
         if hosted_paste() {
             paste_into_test_field(app, &results, text)
                 .with_context(|| format!("paste case {seq}"))?;
@@ -369,12 +302,24 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
                 "wrong or duplicated insert"
             );
         }
-        emit_final_preview(app, text, seq, None);
+        let elapsed = start.elapsed().as_millis();
+        let warning = (index == 4).then_some("Без ИИ · Выберите доступную модель");
+        emit_final_preview(app, text, seq, None, warning);
         app.emit("status", json!({"status":"idle","seq":seq}))?;
         app.emit("partial", live_partial_payload("эхо", "", "эхо", seq, None))?;
-        check(app, &results, text, false)?;
+        check(app, &results, text, true)?;
+        if warning.is_some() {
+            app.get_webview_window("overlay").context("overlay")?.eval(r#"
+                window.__TAURI_INTERNALS__.invoke('qa_result', {
+                    value: document.querySelector('.aq-stream-warning')?.textContent === 'Без ИИ · Выберите доступную модель'
+                })"#)?;
+            ensure!(
+                results.recv_timeout(Duration::from_secs(5))?,
+                "missing fallback reason"
+            );
+        }
         println!(
-            "native overlay {} case {seq}: matched, prepare wait {elapsed}ms",
+            "native overlay {} case {seq}: matched, automatic paste {elapsed}ms",
             std::env::consts::OS
         );
     }
@@ -394,12 +339,7 @@ fn main() {
     tauri::Builder::default()
         .manage(a)
         .manage(c)
-        .manage(voxflow_lib::review::ReviewGate::default())
-        .invoke_handler(tauri::generate_handler![
-            qa_result,
-            overlay_box,
-            voxflow_lib::review::review_decision
-        ])
+        .invoke_handler(tauri::generate_handler![qa_result, overlay_box])
         .setup(move |app| {
             let app = app.handle().clone();
             thread::spawn(move || {

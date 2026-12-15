@@ -84,6 +84,28 @@ fn curl_config_line(option: &str, value: &str) -> String {
     format!("{option} = \"{esc}\"")
 }
 
+pub fn valid_proxy_address(value: &str) -> bool {
+    let value = value.trim();
+    if value.is_empty() {
+        return true;
+    }
+    if value.contains('\\') || value.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let url = if value.contains("://") {
+        tauri::Url::parse(value)
+    } else {
+        tauri::Url::parse(&format!("http://{value}"))
+    };
+    url.is_ok_and(|url| {
+        url.has_host()
+            && matches!(
+                url.scheme(),
+                "http" | "https" | "socks4" | "socks4a" | "socks5" | "socks5h"
+            )
+    })
+}
+
 pub fn proxy_config_line(proxy: &str) -> Option<String> {
     let p = proxy.trim();
     if p.is_empty() {
@@ -278,6 +300,27 @@ pub fn reserve_loopback_port() -> anyhow::Result<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proxy_address_allows_default_and_explicit_hosts_but_not_broken_values() {
+        for address in [
+            "",
+            "127.0.0.1:10809",
+            "http://localhost:7890",
+            "socks5h://user:p%40ss@[::1]:8080",
+        ] {
+            assert!(valid_proxy_address(address));
+        }
+        for address in [
+            "\\",
+            "http://",
+            "http://bad host",
+            "http://host:88888",
+            "file:///tmp",
+        ] {
+            assert!(!valid_proxy_address(address));
+        }
+    }
 
     #[test]
     fn reserve_loopback_port_returns_reusable_port() {

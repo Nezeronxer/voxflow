@@ -1,7 +1,7 @@
 //! Native test adapter. Only the capture source and the clock are simulated.
 //! All VAD, recognition, draft filtering, formatting and deliveries are real.
 use super::*;
-pub use super::{ask_retry, emit_final_preview, live_partial_payload, show_before_insert};
+pub use super::{emit_final_preview, live_partial_payload};
 pub use crate::inject::{dry_log, inject_keep_clipboard};
 use anyhow::{ensure, Result};
 

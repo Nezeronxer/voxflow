@@ -37,7 +37,7 @@ function overlayBox(mode) {
   return { w: Number(match[1]), h: Number(match[2]) };
 }
 
-test("the review overlay accepts a click without taking focus from the input", () => {
+test("the overlay never takes focus from the input", () => {
   const overlay = JSON.parse(tauriConfigSource).app.windows.find(w => w.label === "overlay");
   assert.equal(overlay.focus, false);
   assert.equal(overlay.focusable, false);
@@ -131,7 +131,7 @@ test("idle is a tiny muted capsule and reveals the hotkey hint only on hover", (
   assert.match(overlaySource, /Зажмите \{hotkeyTip\} - диктовка/);
 });
 
-test("review stays readable and word updates bypass React state", () => {
+test("the inserted text stays readable and word updates bypass React state", () => {
   const transcribingBranch = /else if \(v === "transcribing"\) \{([\s\S]*?)\n\s*\} else \{/.exec(
     overlaySource,
   );
@@ -145,7 +145,7 @@ test("review stays readable and word updates bypass React state", () => {
   assert.match(overlaySource, /host\.appendChild\(el\)/);
   assert.match(overlaySource, /sharedWordPrefix\(tokensRef\.current, tokens\)/);
   // D-061: вставленный итог заменяет сырое распознавание и держится после вставки.
-  assert.match(overlaySource, /if \(preview\.isFinal\) \{\s*setReview\(null\);\s*showText\(preview\.text/);
+  assert.match(overlaySource, /if \(preview\.isFinal\) \{\s*clearLatch\(\);[\s\S]*?showText\(preview\.text/);
   assert.match(overlaySource, /previewPillMode\(status, hasPreview, finalHold\)/);
   assert.match(overlaySource, /if \(!finalHoldRef\.current\) resetTextEngine\(\)/);
   assert.match(overlaySource, /el\.style\.transform = `scaleY/);
@@ -238,4 +238,12 @@ test("overlay drag uses one captured-pointer path without a macOS CGEvent poller
 test("capture area stays within two CSS pixels of the visible capsule", () => {
   const padding = Number(/const DRAG_HIT_PADDING = (\d+)/.exec(overlaySource)?.[1]);
   assert.ok(padding <= 2, `invisible capture padding is ${padding}px`);
+});
+
+test("dictation never waits for a review event or button", async () => {
+  const engine = await readFile(new URL("../src-tauri/src/engine.rs", import.meta.url), "utf8");
+  assert.doesNotMatch(overlaySource, /review_decision|aq-review-actions|aq-accept/);
+  assert.doesNotMatch(engine, /show_before_insert|ask_retry|review::wait|preview-painted/);
+  const final = engine.slice(engine.indexOf("fn process_utterance("), engine.indexOf("fn save_sample("));
+  assert.match(final, /refine_text_with_fallback[\s\S]+inject_to_target[\s\S]+emit_final_preview/);
 });

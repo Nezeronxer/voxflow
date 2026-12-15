@@ -128,6 +128,13 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, mut settings: Setti
     crate::hotkey::validate_bindings(&settings)?;
     crate::paths::set_gpu_mode(&settings.gpu_mode);
     let previous = state.settings.lock().clone();
+    if settings.proxy_url != previous.proxy_url
+        && !crate::net::valid_proxy_address(&settings.proxy_url)
+    {
+        return Err(
+            "Проверьте адрес прокси или оставьте поле пустым для системного подключения.".into(),
+        );
+    }
     settings.preserve_empty_secrets_from(&previous);
     apply_autostart(&app, settings.autostart);
     // Сначала ПИШЕМ в БД и только при успехе обновляем снимок в памяти — чтобы

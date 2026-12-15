@@ -30,7 +30,6 @@ mod parakeet;
 mod paths;
 mod postprocess;
 mod prompt_rules;
-pub mod review;
 mod rewrite;
 mod settings;
 mod system_audio;
@@ -103,7 +102,6 @@ pub fn run() {
     }
 
     tauri::Builder::default()
-        .manage(review::ReviewGate::default())
         // ПЕРВЫМ: единственный экземпляр процесса. Иначе старый и новый voxflow.exe
         // открывают ОДИН voxflow.db и затирают настройки друг друга (B4). Колбэк
         // показывает/фокусирует уже запущенное окно настроек.
@@ -271,7 +269,6 @@ pub fn run() {
             commands::permission_request,
             commands::toggle_dictation,
             commands::overlay_click,
-            review::review_decision,
             commands::is_recording,
             commands::get_stats,
             commands::get_history,

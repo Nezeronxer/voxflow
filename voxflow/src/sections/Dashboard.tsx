@@ -15,7 +15,7 @@ import type {
   TranscriptEvent,
 } from "../types";
 
-type StatusPayload = OverlayStatus | { status?: OverlayStatus; review?: "ready" | "retry"; seq?: number };
+type StatusPayload = OverlayStatus | { status?: OverlayStatus; seq?: number };
 type LevelPayload = { rms?: number; seq?: number };
 
 function fmtTime(ts: string): string {
@@ -68,7 +68,7 @@ function Wave({level}: {level: number}) {
 }
 
 export default function Dashboard({settings}: {settings: Settings}) {
-  const [status, setStatus] = useState<OverlayStatus | "ready" | "retry">("idle");
+  const [status, setStatus] = useState<OverlayStatus>("idle");
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState<HistoryItem | null>(null);
@@ -115,7 +115,7 @@ export default function Dashboard({settings}: {settings: Settings}) {
             levelSeqRef.current = payload.seq;
           }
           statusChanged = true;
-          setStatus(value === "transcribing" && typeof payload === "object" ? payload.review ?? value : value);
+          setStatus(value);
           setBusy(false);
           if (value !== "recording") setLevel(0);
         }
@@ -157,10 +157,8 @@ export default function Dashboard({settings}: {settings: Settings}) {
 
   const privacy = egressState(settings);
   const recording = status === "recording";
-  const pending = status === "ready" || status === "retry";
-  const transcribing = status === "transcribing" || pending;
-  const title = status === "ready" ? "Проверьте текст в плашке" : status === "retry" ? "Не удалось обработать текст"
-    : recording ? "Слушаю…" : transcribing ? "Обрабатываю…" : "Нажмите на микрофон";
+  const transcribing = status === "transcribing";
+  const title = recording ? "Слушаю…" : transcribing ? "Обрабатываю…" : "Нажмите на микрофон";
 
   return (
     <div className="hub">
@@ -173,12 +171,10 @@ export default function Dashboard({settings}: {settings: Settings}) {
           <button className="voice-orb" type="button" data-testid="dictation-orb"
             aria-label={transcribing ? title : recording ? "Остановить диктовку" : "Начать диктовку"}
             aria-pressed={recording} disabled={busy || transcribing} onClick={onToggle}>
-            {recording ? <span /> : status === "ready" ? <Icon.Check /> : transcribing ? <Icon.Refresh /> : <Icon.Mic />}
+            {recording ? <span /> : transcribing ? <Icon.Refresh /> : <Icon.Mic />}
           </button>
         </div>
-        <p>{status === "ready" ? "Нажмите «Вставить» или «Отмена»" :
-          status === "retry" ? "В плашке нажмите «Повторить» или «Отмена»" :
-          transcribing ? "Текст появится в плашке для проверки" : <>
+        <p>{transcribing ? "Готовый текст вставится автоматически" : <>
           {recording ? (settings.mode === "toggle" ? "Для остановки нажмите" : "Отпустите") : settings.mode === "toggle" ? "Или нажмите" : "Или удерживайте"}{" "}
           <kbd>{prettyHotkey(settings.hotkey)}</kbd>
         </>}</p>
