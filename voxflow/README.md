@@ -25,7 +25,7 @@ From the repository root:
 cargo fmt --manifest-path voxflow/src-tauri/Cargo.toml --all -- --check
 cargo clippy --locked --manifest-path voxflow/src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --locked --manifest-path voxflow/src-tauri/Cargo.toml --lib
-python3 script/check_versions.py --tag v3.0.1
+python3 script/check_versions.py --tag v3.0.2
 ```
 
 ## Packaging
@@ -151,8 +151,8 @@ To verify and install the Arch package from the release directory containing the
 package and its matching `SHA256SUMS-linux.txt`, run:
 
 ```sh
-grep -E '^[0-9a-f]{64}  VoxFlow-3\.0\.1-linux-x64\.pkg\.tar\.zst$' SHA256SUMS-linux.txt | sha256sum --check - &&
-  sudo pacman -U ./VoxFlow-3.0.1-linux-x64.pkg.tar.zst
+grep -E '^[0-9a-f]{64}  VoxFlow-3\.0\.2-linux-x64\.pkg\.tar\.zst$' SHA256SUMS-linux.txt | sha256sum --check - &&
+  sudo pacman -U ./VoxFlow-3.0.2-linux-x64.pkg.tar.zst
 ```
 
 The AppImage replaces itself with the verified release asset

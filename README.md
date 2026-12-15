@@ -5,22 +5,22 @@ VoxFlow показывает черновик во время записи и в
 После загрузки моделей можно работать без интернета, аккаунта и API-ключа.
 Официальные сборки бесплатны для личного использования.
 
-**[Скачать VoxFlow 3.0.1](https://github.com/Nezeronxer/voxflow/releases/tag/v3.0.1)** · [Первая диктовка](#первая-диктовка) · [Выбор модели](#выбор-модели) · [Все выпуски](https://github.com/Nezeronxer/voxflow/releases)
+**[Скачать VoxFlow 3.0.2](https://github.com/Nezeronxer/voxflow/releases/tag/v3.0.2)** · [Первая диктовка](#первая-диктовка) · [Выбор модели](#выбор-модели) · [Все выпуски](https://github.com/Nezeronxer/voxflow/releases)
 
 ![Главная VoxFlow 3.0 в тёмной теме с кнопкой записи, подсказкой клавиши и двумя последними диктовками](docs/screenshots/voxflow-3-home.png)
 
 ## Скачать и установить
 
-| Система | Файл версии 3.0.1 | Установка |
+| Система | Файл версии 3.0.2 | Установка |
 | --- | --- | --- |
-| Windows 10 или 11, x64 | [Установщик EXE](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.1/VoxFlow-Setup-3.0.1.exe) | Запустите мастер и выберите папку. |
-| macOS 11 и новее, Apple Silicon | [DMG](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.1/VoxFlow-macOS-3.0.1-arm64-signed-unnotarized.dmg) · [Архив приложения](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.1/VoxFlow-macOS-3.0.1-arm64-signed-unnotarized.app.zip) | Перетащите VoxFlow в «Программы». |
-| Linux x64 | [AppImage](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.1/VoxFlow-3.0.1-linux-x64.AppImage) | Разрешите выполнение файла и откройте его. |
-| Debian, Ubuntu и производные | [DEB](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.1/VoxFlow-3.0.1-linux-x64.deb) | Откройте пакет в центре приложений. |
-| Fedora, openSUSE | [RPM](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.1/VoxFlow-3.0.1-linux-x64.rpm) | Установите через менеджер пакетов. |
-| Arch Linux, Manjaro, EndeavourOS | [Пакет pacman](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.1/VoxFlow-3.0.1-linux-x64.pkg.tar.zst) | В папке загрузки выполните `sudo pacman -U ./VoxFlow-3.0.1-linux-x64.pkg.tar.zst`. |
+| Windows 10 или 11, x64 | [Установщик EXE](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/VoxFlow-Setup-3.0.2.exe) | Запустите мастер и выберите папку. |
+| macOS 11 и новее, Apple Silicon | [DMG](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/VoxFlow-macOS-3.0.2-arm64-signed-unnotarized.dmg) · [Архив приложения](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/VoxFlow-macOS-3.0.2-arm64-signed-unnotarized.app.zip) | Перетащите VoxFlow в «Программы». |
+| Linux x64 | [AppImage](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/VoxFlow-3.0.2-linux-x64.AppImage) | Разрешите выполнение файла и откройте его. |
+| Debian, Ubuntu и производные | [DEB](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/VoxFlow-3.0.2-linux-x64.deb) | Откройте пакет в центре приложений. |
+| Fedora, openSUSE | [RPM](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/VoxFlow-3.0.2-linux-x64.rpm) | Установите через менеджер пакетов. |
+| Arch Linux, Manjaro, EndeavourOS | [Пакет pacman](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/VoxFlow-3.0.2-linux-x64.pkg.tar.zst) | В папке загрузки выполните `sudo pacman -U ./VoxFlow-3.0.2-linux-x64.pkg.tar.zst`. |
 
-Контрольные суммы SHA-256 для [Windows](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.1/SHA256SUMS-windows.txt), [macOS](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.1/SHA256SUMS.txt) и [Linux](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.1/SHA256SUMS-linux.txt).
+Контрольные суммы SHA-256 для [Windows](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/SHA256SUMS-windows.txt), [macOS](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/SHA256SUMS.txt) и [Linux](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/SHA256SUMS-linux.txt).
 
 <details>
 <summary>Windows · подпись и WebView2</summary>
@@ -109,7 +109,7 @@ curl -fsSL https://raw.githubusercontent.com/Nezeronxer/voxflow/master/script/in
 `вокс флоу` → `VoxFlow`. Для повторяющихся фраз используйте сниппеты. Например,
 команда `/ответ` может вставлять «Спасибо, я получил ваше письмо».
 
-В **Моделях постобработки** можно оставить локальные правила, скачать Qwen или Gemma,
+В **Моделях постобработки** теперь один каталог локальных моделей. Можно оставить локальные правила, скачать Qwen или Gemma,
 подключить Ollama или выбрать облачный сервис со своим ключом. Шкалы качества правки
 и скорости у локальных моделей приблизительные. Время обработки зависит от компьютера.
 
