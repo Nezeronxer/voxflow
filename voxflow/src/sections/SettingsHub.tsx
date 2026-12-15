@@ -76,7 +76,7 @@ export default function SettingsHub({
           )}
           {egress.summary}
         </span>
-        <span>VoxFlow 3.0.2</span>
+        <span>VoxFlow 3.0.3</span>
       </footer>
     </div>
   );

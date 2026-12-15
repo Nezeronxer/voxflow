@@ -11,24 +11,24 @@ const compiled = ts.transpileModule(source.slice(start, end), {
   compilerOptions: { target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
-function nativeHandlers() {
+function nativeHandlers(review = null) {
   const calls = [];
   const pointerRef = { current: null };
   const forbidden = () => { throw new Error("native drag used global cursor/window IPC"); };
   const factory = new Function(
-    "nativeDragRef", "pointerRef", "pillRef", "pointInPillHit", "window",
+    "review", "nativeDragRef", "pointerRef", "pillRef", "pointInPillHit", "window",
     "cursorPosition", "scheduleManualDrag", "applyManualDrag", "invoke", "layerPositionRef", "moveLayerPill", "saveLayerPosition", "clampLayerToViewport",
     `${compiled}\nreturn { onPillPointerDown, onPillPointerMove, onPillPointerUp, onPillPointerCancel };`,
   );
   const handlers = factory(
-    { current: true }, pointerRef, { current: { contains: () => true, getBoundingClientRect: () => ({left:100,right:140,top:40,bottom:50}) } }, () => true,
+    review, { current: true }, pointerRef, { current: { contains: () => true, getBoundingClientRect: () => ({left:100,right:140,top:40,bottom:50}) } }, () => true,
     { devicePixelRatio: 2 }, forbidden, forbidden, forbidden,
     async (command) => { calls.push(command); },
     { current: { x: 0, y: -156 } }, () => { calls.push("local-move"); }, () => { calls.push("local-save"); }, () => {},
   );
   const event = (x, y) => ({
     button: 0, pointerId: 1, clientX: x, clientY: y, screenX: 0, screenY: 0,
-    target: {}, currentTarget: { setPointerCapture() {}, releasePointerCapture() {} },
+    target: { closest: () => null }, currentTarget: { setPointerCapture() {}, releasePointerCapture() {} },
     preventDefault() {},
   });
   return { handlers, calls, pointerRef, event };
@@ -87,4 +87,16 @@ test("mode growth and monitor resize re-clamp the capsule, preserving active gra
   pointerRef.current = {};
   clamp();
   assert.equal(applied, null);
+});
+
+test("review actions and taps on the text never toggle dictation", async () => {
+  const { handlers, calls, event, pointerRef } = nativeHandlers({ id: 1 });
+  const button = event(120, 45);
+  button.target.closest = () => ({});
+  handlers.onPillPointerDown(button);
+  assert.equal(pointerRef.current, null);
+  handlers.onPillPointerDown(event(120, 45));
+  handlers.onPillPointerUp(event(120, 45));
+  await Promise.resolve();
+  assert.deepEqual(calls, []);
 });

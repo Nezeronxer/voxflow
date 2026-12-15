@@ -1,22 +1,9 @@
-import type { OverlayStatus } from "./types";
-
-export type OverlayPreviewPayload = {
-  text?: string;
-  committed?: string;
-  volatile?: string;
-  seq?: number;
-  final?: boolean;
-  settled?: boolean;
-  prepared?: boolean;
-  processed?: boolean;
-  recognized?: boolean;
-};
+import type { OverlayStatus, PartialEvent } from "./types";
 
 export type ResolvedOverlayPreview = {
   text: string;
   committedLen: number;
   isFinal: boolean;
-  isSettled: boolean;
   holdFinal: boolean;
 };
 
@@ -30,70 +17,27 @@ export function resolveOverlayPreviewEvent(
   status: OverlayStatus,
   currentSeq: number,
   finalSeq: number,
-  payload: OverlayPreviewPayload,
-  previousText = "",
-  preparedSeq = -1,
+  payload: PartialEvent,
 ): OverlayPreviewResolution {
-  // Части гипотезы нужны для подсветки. Сам текст приходит после локальных правил.
-  if (payload.final !== true && payload.prepared !== true &&
-      (payload.processed !== true || !payload.text?.trim())) {
-    return { currentSeq, finalSeq, preview: null };
-  }
-  const seq = payload.seq;
-  let nextSeq = currentSeq;
-  if (seq != null) {
-    if (seq < currentSeq) return { currentSeq, finalSeq, preview: null };
-    nextSeq = seq;
-  }
-
+  const { seq, text } = payload;
   const isFinal = payload.final === true;
-  const isSettled = payload.settled === true;
-  const exact = isFinal || payload.prepared === true || payload.recognized === true;
-  // A complete recognition may arrive while the optional rewrite is running.
-  // Never regress from the prepared insertion to recognition or a detached tick.
-  if (
-    (!isFinal && (nextSeq === finalSeq || nextSeq === preparedSeq) && nextSeq >= 0) ||
-    (status === "transcribing" && !exact) ||
-    (status === "idle" && !isFinal)
-  ) {
+  // A recognition marked "processed" has only gone through local rules.
+  // Only the prepared string and the actual insertion receipt are displayable.
+  if (seq == null || !Number.isSafeInteger(seq) || seq < currentSeq || seq <= finalSeq ||
+      (!isFinal && (payload.prepared !== true || status !== "transcribing")) ||
+      typeof text !== "string" || (!text.trim() && !text.includes("\n"))) {
     return { currentSeq, finalSeq, preview: null };
   }
-
-  const committed = (payload.committed ?? "").trim();
-  const volatileTail = (payload.volatile ?? "").trim();
-  const combinedFallback = (committed + " " + volatileTail).trim();
-  const payloadText = typeof payload.text === "string" ? payload.text : undefined;
-  // A final payload carries the exact inserted string. Preserve every space
-  // and line break instead of rebuilding it from the display fragments.
-  const text = exact
-    ? (payloadText ?? combinedFallback)
-    : (payloadText?.trim() || combinedFallback);
-  if (!text.trim()) return { currentSeq, finalSeq, preview: null };
-  // Each partial is a complete snapshot. A temporary shorter decode must
-  // not erase words. Allow corrections, including shorter authoritative text.
-  if (!exact && nextSeq === currentSeq && previousText) {
-    const before = wordTokens(previousText);
-    const after = wordTokens(text);
-    if (after.length < before.length ||
-        (after.length === before.length && previousText.startsWith(text) &&
-         text.length < previousText.length)) {
-      return { currentSeq, finalSeq, preview: null };
-    }
-  }
-  const chars = Array.from(text);
-  const committedLen = exact
-    ? chars.length
-    : Math.min(Array.from(committed).length, chars.length);
-
+  // A voice command can intentionally insert only a line or paragraph break.
+  const display = text.trim() ? text : text.includes("\n\n") ? "Новый абзац" : "Новая строка";
   return {
-    currentSeq: nextSeq,
-    finalSeq: isFinal && seq != null ? seq : finalSeq,
+    currentSeq: seq,
+    finalSeq: isFinal ? seq : finalSeq,
     preview: {
-      text,
-      committedLen,
+      text: display,
+      committedLen: Array.from(display).length,
       isFinal,
-      isSettled,
-      holdFinal: isFinal || isSettled,
+      holdFinal: isFinal,
     },
   };
 }

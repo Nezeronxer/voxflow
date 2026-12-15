@@ -37,6 +37,13 @@ function overlayBox(mode) {
   return { w: Number(match[1]), h: Number(match[2]) };
 }
 
+test("the review overlay accepts a click without taking focus from the input", () => {
+  const overlay = JSON.parse(tauriConfigSource).app.windows.find(w => w.label === "overlay");
+  assert.equal(overlay.focus, false);
+  assert.equal(overlay.focusable, false);
+  assert.equal(overlay.acceptFirstMouse, true);
+});
+
 test("capsule uses VoxFlow glass and cyan level bars without the old orb", () => {
   const pill = finalRule(".aq-pill");
   assert.equal(declaration(pill, "border-radius"), "999px");
@@ -124,7 +131,7 @@ test("idle is a tiny muted capsule and reveals the hotkey hint only on hover", (
   assert.match(overlaySource, /Зажмите \{hotkeyTip\} - диктовка/);
 });
 
-test("live preview survives transcribing and word updates bypass React state", () => {
+test("review stays readable and word updates bypass React state", () => {
   const transcribingBranch = /else if \(v === "transcribing"\) \{([\s\S]*?)\n\s*\} else \{/.exec(
     overlaySource,
   );
@@ -138,7 +145,7 @@ test("live preview survives transcribing and word updates bypass React state", (
   assert.match(overlaySource, /host\.appendChild\(el\)/);
   assert.match(overlaySource, /sharedWordPrefix\(tokensRef\.current, tokens\)/);
   // D-061: вставленный итог заменяет сырое распознавание и держится после вставки.
-  assert.match(overlaySource, /if \(preview\.isFinal\) \{\s*showText\(preview\.text/);
+  assert.match(overlaySource, /if \(preview\.isFinal\) \{\s*setReview\(null\);\s*showText\(preview\.text/);
   assert.match(overlaySource, /previewPillMode\(status, hasPreview, finalHold\)/);
   assert.match(overlaySource, /if \(!finalHoldRef\.current\) resetTextEngine\(\)/);
   assert.match(overlaySource, /el\.style\.transform = `scaleY/);

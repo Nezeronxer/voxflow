@@ -88,7 +88,7 @@ const LANGUAGE_OPTIONS = [
 
 /**
  * `part` делит раздел по странице «Диктовка»: main — язык и где распознавать
- * (то, что меняют), advanced — прокси, откат и черновик через API (в свёрнутом
+ * (то, что меняют), advanced — прокси и откат (в свёрнутом
  * «Дополнительно»). Без `part` рисуется всё — для отдельной страницы.
  */
 export default function Stt({
@@ -351,17 +351,6 @@ export default function Stt({
         />
       </Field>
 
-      {!isLocal && (
-        <Field
-          label="Живой текст в плашке через облако"
-          hint="До 4 запросов на диктовку — расходует квоту API"
-        >
-          <Switch
-            checked={settings.cloud_live_draft}
-            onChange={(v) => update({ cloud_live_draft: v })}
-          />
-        </Field>
-      )}
     </>
   );
 

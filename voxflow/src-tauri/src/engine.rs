@@ -1406,6 +1406,7 @@ fn engine_loop(rx: Receiver<EngineCmd>, ctx: EngineCtx) {
                 }
                 EngineCmd::Shutdown => {
                     let _activity = ctx.cancel_activity_lock.lock();
+                    ctx.gen.fetch_add(1, Ordering::SeqCst);
                     ctx.cancel_active.store(false, Ordering::SeqCst);
                     close_correction_capture(&ctx);
                     restore_auto_mute(&ctx);
@@ -1472,7 +1473,9 @@ fn macos_insertion_preflight(ctx: &EngineCtx) -> bool {
 }
 
 fn start_capture_into(capture: &mut Option<Capture>, ctx: &EngineCtx, latched: bool) {
-    if capture.is_some() {
+    if capture.is_some()
+        || (ctx.cancel_active.load(Ordering::SeqCst) && ctx.final_queue.any_in_flight())
+    {
         return;
     }
     // A new dictation ends the previous correction-learning opportunity before
@@ -1576,9 +1579,6 @@ fn start_capture_into(capture: &mut Option<Capture>, ctx: &EngineCtx, latched: b
             if play && !was_recording {
                 sound::play(true);
             }
-            // Запускаем петлю живого стриминга, если GPU whisper-server доступен —
-            // пилюля показывает живой текст и при whisper_cli (живой инжект при этом
-            // выключен, см. maybe_start_partial_loop). Без GPU/модели — статичное «Слушаю…».
             // Выгруженная в простое модель начинает грузиться сразу, пока
             // человек говорит: микрофон уже пишет, финал дождётся модели (D-053).
             preload_for_dictation(ctx);
@@ -1622,12 +1622,10 @@ fn maybe_start_partial_loop(capture: &Capture, ctx: &EngineCtx, target_fp: &Targ
     *ctx.partial.lock() = None;
 
     let mut s = ctx.settings.lock().clone();
-    // ГИБРИД (бриф: «локальный мгновенный черновик → точный облачный финал»):
-    // если выбран облачный STT и ключ ЕСТЬ (cloud_active), пилюлю НЕ глушим — наоборот,
-    // крутим локальный сервер живого черновика, чтобы показать МГНОВЕННЫЙ серый ЧЕРНОВИК в пилюле;
-    // в поле при этом ничего не печатаем (effective_mode → "never" ниже), потому что точный
-    // финал придёт из облака и вставится один раз. Если ключа нет — мы de-facto работаем
-    // локально, поведение как у "local" (умный фолбэк, решение пользователя).
+    // Confirmation mode has no speculative recognition, cloud requests or keystrokes.
+    if s.stream_mode == "never" && !s.cloud_live_draft {
+        return;
+    }
     let cloud_active = s.cloud_stt_active();
     // ОБЛАЧНЫЙ живой черновик: если STT — облако с ключом, локальный GPU/модель
     // НЕ нужны. Шлём растущий буфер прямо в облако (Groq/Avalon/Deepgram) каждые ~1.4с →
@@ -3108,7 +3106,7 @@ fn finish_capture_and_process(c: Capture, ctx: &EngineCtx) {
     let stored_target_fp = ctx.active_target.lock().take();
     // Поколение ЭТОЙ диктовки — финал-поток сверит его перед вставкой (C4).
     let my_gen = ctx.gen.load(Ordering::SeqCst);
-    // Пока готовится полная расшифровка, плашка сохраняет последние слова.
+    // Во время обработки виден только индикатор.
     set_status(ctx, "transcribing");
 
     // Останавливаем петлю частичных результатов, но НИКОГДА не ждём её на
@@ -3294,7 +3292,7 @@ fn cancel_current(capture: &mut Option<Capture>, ctx: &EngineCtx) {
 }
 
 fn improve_selection(ctx: &EngineCtx) {
-    if ctx.recording.load(Ordering::SeqCst) {
+    if ctx.recording.load(Ordering::SeqCst) || ctx.final_queue.any_in_flight() {
         emit_improve_status(&ctx.app, "busy", "Сначала завершите диктовку");
         return;
     }
@@ -4279,19 +4277,6 @@ fn process_utterance(
         return Ok(());
     }
 
-    // The full utterance includes the last syllables captured after the
-    // last live tick. Show it while optional rewriting is still running.
-    if ctx.gen.load(Ordering::Acquire) == my_gen {
-        let draft = if s.auto_punct && !s.verbatim && !snippet_expanded {
-            postprocess::soften_false_sentence_breaks(&text)
-        } else {
-            text.clone()
-        };
-        let mut recognized = settled_partial_payload(&draft, &draft, my_gen, lang_badge);
-        recognized["recognized"] = true.into();
-        let _ = ctx.app.emit("partial", recognized);
-    }
-
     // A local ASR pass can take seconds. If a configured rewrite backend may
     // send text off-device, validate the target again immediately before that
     // possible egress; the earlier cloud-ASR guard is too old by this point.
@@ -4306,14 +4291,10 @@ fn process_utterance(
             current_or_restored_target(ctx, &mut target_fp, "перед удалённым rewrite");
         context_ms += context_started.elapsed().as_millis() as u64;
         let Some(fresh_actx) = fresh_target else {
-            // В облако не отправляем, но и текст правил не теряем.
-            erase_registered_live_draft(ctx, my_gen);
-            keep_final_in_clipboard(
-                ctx,
-                &text,
-                "Окно сменилось до обработки. Текст сохранён в буфере обмена",
+            emit_error(
+                &ctx.app,
+                "Окно сменилось до обработки. Текст не отправлен и не вставлен.",
             );
-            let _ = std::fs::remove_file(&wav);
             return Ok(());
         };
         if !final_generation_is_current(ctx, my_gen) {
@@ -4347,22 +4328,51 @@ fn process_utterance(
     } else {
         tone.as_str()
     };
-    let llm_eligible = !snippet_expanded && final_rewrite_eligible(&s, rewrite_tone);
+    // Only opt-in personalization needs the recording after recognition.
+    if !s.personalize {
+        drop(_wav_guard);
+    }
+    let llm_eligible =
+        !snippet_expanded && !text.trim().is_empty() && final_rewrite_eligible(&s, rewrite_tone);
     let t_llm = Instant::now();
+    let current =
+        || ctx.gen.load(Ordering::SeqCst) == my_gen && final_generation_is_current(ctx, my_gen);
     if llm_eligible {
-        text = refine_text_with_fallback(
-            &s,
-            RewriteRequest {
-                actx: &actx,
-                text: &text,
-                tone: rewrite_tone,
-                smart_instruction: smart_instruction.as_deref(),
-                context_hint: context_hint.as_deref(),
-                corrections: &corrections,
-                force: false,
-            },
-        )
-        .0;
+        loop {
+            if !current() {
+                return Ok(());
+            }
+            let (processed, used_model, _) = refine_text_with_fallback(
+                &s,
+                RewriteRequest {
+                    actx: &actx,
+                    text: &text,
+                    tone: rewrite_tone,
+                    smart_instruction: smart_instruction.as_deref(),
+                    context_hint: context_hint.as_deref(),
+                    corrections: &corrections,
+                    force: false,
+                },
+            );
+            if used_model {
+                text = processed;
+                break;
+            }
+            // Never present an unverified model answer or silently paste the ASR fallback.
+            if !ask_retry(&ctx.app, my_gen, current)? {
+                return Ok(());
+            }
+            set_status_for_generation(ctx, "transcribing", my_gen, false);
+            if potentially_remote_rewrite(&s) {
+                let Some(fresh) =
+                    current_or_restored_target(ctx, &mut target_fp, "перед повторной обработкой")
+                else {
+                    emit_error(&ctx.app, "Окно сменилось. Повторная обработка отменена.");
+                    return Ok(());
+                };
+                actx = fresh;
+            }
+        }
     }
     let llm_ms = t_llm.elapsed().as_millis() as u64;
 
@@ -4410,9 +4420,9 @@ fn process_utterance(
         return Ok(());
     }
 
-    // Готовый результат меняет сохранённое превью до вставки, без пустой плашки.
-    if ctx.gen.load(Ordering::Acquire) == my_gen {
-        show_before_insert(&ctx.app, &text, my_gen, lang_badge);
+    // No target activation, clipboard writes or history commits while waiting for review.
+    if !show_before_insert(&ctx.app, &text, my_gen, lang_badge, current)? {
+        return Ok(());
     }
 
     // ── Финальная вставка ──
@@ -4432,6 +4442,9 @@ fn process_utterance(
     let context_started = Instant::now();
     let final_target = current_or_restored_target(ctx, &mut target_fp, "перед вставкой");
     context_ms += context_started.elapsed().as_millis() as u64;
+    if !current() {
+        return Ok(());
+    }
     let Some(final_target_actx) = final_target else {
         // Do not press keys without a verified target, but never lose a fully
         // recognized result: leave exactly this text ready for manual paste.
@@ -4449,7 +4462,7 @@ fn process_utterance(
     // slow target query above is deliberately outside both locks.
     let inject_guard = ctx.inject_lock.lock();
     let commit_guard = ctx.cancel_activity_lock.lock();
-    if !final_generation_is_current(ctx, my_gen) {
+    if !current() {
         dbg_log("финал: поколение устарело после target-check — вставку пропускаем");
         drop(inject_guard);
         let _ = std::fs::remove_file(&wav);
@@ -5070,27 +5083,20 @@ pub fn emit_final_preview(app: &AppHandle, text: &str, seq: u64, lang: Option<&'
     let _ = app.emit("partial", final_preview_payload(text, seq, lang));
 }
 
-// Allow the overlay one paint before injection. A hidden or unresponsive
-// webview must never block dictation. No model or injection lock is held.
+pub fn ask_retry(app: &AppHandle, seq: u64, current: impl Fn() -> bool) -> anyhow::Result<bool> {
+    let mut retry = prepared_partial_payload("Не удалось обработать текст.", seq, None);
+    retry["retry"] = true.into();
+    crate::review::wait(app, retry, current)
+}
+
 pub fn show_before_insert(
     app: &AppHandle,
     text: &str,
     seq: u64,
     lang: Option<&'static str>,
-) -> bool {
-    use tauri::Listener;
-    let (tx, rx) = std::sync::mpsc::channel();
-    let id = app.listen(format!("preview-painted-{seq}"), move |_| {
-        let _ = tx.send(());
-    });
-    let painted = app
-        .emit("partial", prepared_partial_payload(text, seq, lang))
-        .is_ok()
-        // A cold or throttled WebView can take several hundred ms to
-        // present its first frame. Healthy views return immediately on ack.
-        && rx.recv_timeout(Duration::from_millis(750)).is_ok();
-    app.unlisten(id);
-    painted
+    current: impl Fn() -> bool,
+) -> anyhow::Result<bool> {
+    crate::review::wait(app, prepared_partial_payload(text, seq, lang), current)
 }
 
 fn prepared_partial_payload(text: &str, seq: u64, lang: Option<&'static str>) -> serde_json::Value {

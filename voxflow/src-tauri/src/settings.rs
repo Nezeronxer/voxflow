@@ -111,9 +111,7 @@ pub struct Settings {
     pub tone_by_app: bool,
     /// Потоков для whisper (0 = авто).
     pub threads: u32,
-    /// Режим живой вставки частичных результатов: "never" | "auto" | "always".
-    /// Управляет ТОЛЬКО вставкой в поле во время речи; пилюля всё равно
-    /// стримит живой текст, когда частичные результаты доступны (whisper_server).
+    /// Поле старых профилей. До подтверждения диктовки ввод отключён.
     pub stream_mode: String,
 
     // --- Облачный STT (основной движок поверх локального распознавания) — D-022 ---
@@ -121,14 +119,7 @@ pub struct Settings {
     pub stt_provider: String,
     /// Авто-fallback на локальное распознавание при ошибке/недоступности облака.
     pub stt_fallback_local: bool,
-    /// Живой ЧЕРНОВИК в плашке для ОБЛАЧНОГО STT: во время речи периодически слать
-    /// растущий буфер в облако (Groq/Avalon) → серый текст в пилюле, «как у офлайн-
-    /// моделей», но через API-ключ. Локальная модель/GPU при этом НЕ нужны.
-    /// ЦЕНА: каждый тик заново транскрибирует растущий буфер (аудио-секунды копятся);
-    /// движок ограничивает ≤CLOUD_DRAFT_CAP превью на диктовку (каденс ~2с, idle-стоп),
-    /// но на бесплатных тирах (Groq) при активной диктовке квоту можно исчерпать —
-    /// тогда упрётся и сам финал. По умолчанию включено (пользователь просил живой ввод);
-    /// при экономии квоты — выключить тоггл (распознавание останется, без серого превью).
+    /// Поле старых профилей. Отправка незавершённой записи отключена.
     pub cloud_live_draft: bool,
     /// OpenAI-совместимый STT — базовый URL
     /// (Avalon=https://api.aqua.sh/v1, OpenAI=https://api.openai.com/v1, Groq=https://api.groq.com/openai/v1).
@@ -285,7 +276,7 @@ impl Default for Settings {
             // (Groq/Avalon/OpenAI/Deepgram) остаются выбираемыми в UI.
             stt_provider: "local".into(),
             stt_fallback_local: true,
-            cloud_live_draft: true,
+            cloud_live_draft: false,
             oai_stt_base_url: "https://api.groq.com/openai/v1".into(),
             oai_stt_model: "whisper-large-v3".into(),
             oai_stt_key: String::new(),
@@ -314,6 +305,9 @@ impl Default for Settings {
 
 impl Settings {
     pub fn normalize_user_values(&mut self) {
+        // Legacy streaming preferences must never type before the user approves the result.
+        self.stream_mode = "never".into();
+        self.cloud_live_draft = false;
         // Переключатель «Распознавать речь через Gemini» убран из интерфейса:
         // облачное распознавание выбирается в «Где распознавать», а старый флаг
         // иначе остался бы включённым без способа выключить.
@@ -580,6 +574,20 @@ pub fn save(conn: &Connection, s: &Settings) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_streaming_preferences_cannot_bypass_review() {
+        for mode in ["auto", "always", "never"] {
+            let mut s = Settings {
+                stream_mode: mode.into(),
+                cloud_live_draft: true,
+                ..Settings::default()
+            };
+            s.normalize_user_values();
+            assert_eq!(s.stream_mode, "never");
+            assert!(!s.cloud_live_draft);
+        }
+    }
 
     #[test]
     fn openrouter_key_env_order_prefers_openrouter_before_openai() {

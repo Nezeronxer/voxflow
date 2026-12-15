@@ -351,7 +351,7 @@ export default function Models({
         <div className="card-title">{!local ? "Распознавание в облаке" : selected?.label ?? "Автоматический выбор"}</div>
         <div className="sub">
           {!local ? "Выбор модели переключит распознавание на устройство." :
-            selected ? "Черновик готовят быстрые модели. Выбранная модель распознаёт итог." :
+            selected ? "Выбранная модель распознаёт запись перед обработкой." :
             "Русскую речь распознаёт GigaAM, английскую — Parakeet."}
         </div>
         {(!local || selected) && <button className="link-btn" onClick={() => choose()}>Включить автоматический выбор</button>}
@@ -371,7 +371,7 @@ export default function Models({
       {models.length === 0 ? <div className="empty">Список моделей загружается…</div> :
         visible.length ? visible.map(row) : <div className="empty">Нет подходящих моделей</div>}
       <details className="model-more" open={base.every((m) => !m.installed)}>
-        <summary>Быстрые модели для черновика и автовыбора</summary>
+        <summary>Быстрые модели для автовыбора</summary>
         {base.map(row)}
       </details>
 

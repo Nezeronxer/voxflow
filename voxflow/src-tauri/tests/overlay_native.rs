@@ -29,6 +29,11 @@ fn check(app: &AppHandle, results: &Receiver<bool>, text: &str, insert: bool) ->
             let ok = shown === expected && words.every(w => w.getClientRects().length && +getComputedStyle(w).opacity > 0);
             if (insert) {{
               const viewport = document.querySelector('.aq-text');
+              const button = document.querySelector('.aq-accept');
+              const rect = button?.getBoundingClientRect();
+              ok = ok && button?.textContent.trim() === 'Вставить' && rect?.height > 0 &&
+                rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+              if (viewport) viewport.scrollTop = viewport.scrollHeight;
               const last = [...words].reverse().find(w => w.textContent.trim());
               const view = viewport?.getBoundingClientRect();
               const word = last?.getBoundingClientRect();
@@ -203,7 +208,7 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
             let mut first_phrase_seen = false;
             let expected = lexical_words(text);
             let recognized = replay(app, seq, second_phrase_ms, |words, elapsed| {
-                eprintln!("synthetic speech: at {elapsed}ms displayed {words:?}");
+                eprintln!("synthetic speech: at {elapsed}ms recognized internally {words:?}");
                 let actual = lexical_words(words);
                 ensure!(
                     expected.starts_with(&actual),
@@ -218,7 +223,7 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
                         "preview paragraph mismatch"
                     );
                 }
-                check(app, &results, words, false)?;
+                check(app, &results, "", false)?;
                 progressed |= shown > 0 && actual.len() > shown;
                 shown = actual.len();
                 Ok(())
@@ -243,19 +248,19 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
                 live_partial_payload("Не удаляй", "", "Не удаляй", seq, None),
             )?;
             app.emit("status", json!({"status":"idle","seq":seq-1}))?;
-            check(app, &results, draft, false)?;
+            check(app, &results, "", false)?;
         }
         app.emit("status", json!({"status":"transcribing","seq":seq}))?;
         if index == 3 {
             app.emit("error", json!({"message":"Микрофон очень тихий — поднимите уровень записи в настройках звука"}))?;
-            check(app, &results, "Не удаляй текст после паузы", false)?;
+            check(app, &results, "", false)?;
         }
         if index == 2 {
             app.emit(
                 "partial",
                 json!({"processed":true,"recognized":true,"settled":true,"seq":seq,"text":text}),
             )?;
-            check(app, &results, text, false)?;
+            check(app, &results, "", false)?;
         }
         if index == 1 {
             // A cold WebView may not paint for several hundred milliseconds.
@@ -273,16 +278,83 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
             )?;
         }
         let start = Instant::now();
-        ensure!(
-            show_before_insert(app, text, seq, None),
-            "overlay did not acknowledge the exact text before insertion in case {seq}"
-        );
+        let attempts: &[(bool, bool)] = match index {
+            0 => &[(false, false), (false, true)],
+            4 => &[(true, true), (false, true)],
+            _ => &[(false, true)],
+        };
+        for &(retry, accept) in attempts {
+            let worker = app.clone();
+            let ready = text.clone();
+            let (tx, rx) = mpsc::channel();
+            thread::spawn(move || {
+                let _ = tx.send(if retry {
+                    ask_retry(&worker, seq, || true)
+                } else {
+                    show_before_insert(&worker, &ready, seq, None, || true)
+                });
+            });
+            let window = app.get_webview_window("overlay").context("overlay")?;
+            window.eval(r#"(() => {
+                const deadline = performance.now() + 4500;
+                function waitReady() {
+                    const button = document.querySelector('.aq-accept');
+                    if (button && !button.disabled || performance.now() > deadline) {
+                        window.__TAURI_INTERNALS__.invoke('qa_result', { value: !!button && !button.disabled });
+                    } else requestAnimationFrame(waitReady);
+                }
+                waitReady();
+            })()"#)?;
+            ensure!(
+                results.recv_timeout(Duration::from_secs(6))?,
+                "missing confirmation buttons"
+            );
+            if index == 0 && !accept {
+                thread::sleep(Duration::from_millis(2200));
+            }
+            ensure!(
+                matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)),
+                "automatic decision"
+            );
+            if !hosted_paste() {
+                ensure!(dry_log().len() == index, "paste before confirmation");
+            }
+            let expected = if retry {
+                "Не удалось обработать текст."
+            } else {
+                text
+            };
+            check(app, &results, expected, !retry)?;
+            app.emit(
+                "partial",
+                json!({"processed":true,"recognized":true,"seq":seq,"text":"старое"}),
+            )?;
+            check(app, &results, expected, !retry)?;
+            if retry {
+                window.eval(
+                    r#"window.__TAURI_INTERNALS__.invoke('qa_result', {
+                    value: document.querySelector('.aq-accept').textContent.trim() === 'Повторить'
+                })"#,
+                )?;
+                ensure!(
+                    results.recv_timeout(Duration::from_secs(5))?,
+                    "missing retry action"
+                );
+            }
+            window.eval(if accept {
+                "document.querySelector('.aq-accept').click()"
+            } else {
+                "document.querySelector('.aq-review-actions button').click()"
+            })?;
+            ensure!(
+                rx.recv_timeout(Duration::from_secs(6))?? == accept,
+                "wrong decision"
+            );
+            if !accept || retry {
+                check(app, &results, "", false)?;
+            }
+        }
         let elapsed = start.elapsed().as_millis();
-        check(app, &results, text, true)?;
-        app.emit(
-            "partial",
-            json!({"processed":true,"recognized":true,"seq":seq,"text":"старое"}),
-        )?;
         if hosted_paste() {
             paste_into_test_field(app, &results, text)
                 .with_context(|| format!("paste case {seq}"))?;
@@ -295,7 +367,6 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
                 "wrong or duplicated insert"
             );
         }
-        check(app, &results, text, true)?;
         emit_final_preview(app, text, seq, None);
         app.emit("status", json!({"status":"idle","seq":seq}))?;
         app.emit("partial", live_partial_payload("эхо", "", "эхо", seq, None))?;
@@ -321,7 +392,12 @@ fn main() {
     tauri::Builder::default()
         .manage(a)
         .manage(c)
-        .invoke_handler(tauri::generate_handler![qa_result, overlay_box])
+        .manage(voxflow_lib::review::ReviewGate::default())
+        .invoke_handler(tauri::generate_handler![
+            qa_result,
+            overlay_box,
+            voxflow_lib::review::review_decision
+        ])
         .setup(move |app| {
             let app = app.handle().clone();
             thread::spawn(move || {

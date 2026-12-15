@@ -598,20 +598,6 @@ export default function Recognition({
             ]}
           />
         </Field>
-        <Field icon="keyboard"
-          label="Печатать в поле во время речи"
-          hint="«Нет» — текст вставится, когда отпустите клавишу"
-        >
-          <Select
-            value={settings.stream_mode}
-            onChange={(v) => update({ stream_mode: v })}
-            options={[
-              { value: "never", label: "Нет" },
-              { value: "auto", label: "Готовую часть фразы" },
-              { value: "always", label: "Всё сразу (дёргано)" },
-            ]}
-          />
-        </Field>
         <Field icon="hard-drives"
           label="Сохранять записи для обучения"
           hint="Пары звук ↔ текст, только на этом компьютере"

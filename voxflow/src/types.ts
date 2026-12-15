@@ -253,7 +253,7 @@ export const DEFAULT_SETTINGS: Settings = {
   stream_mode: "never",
   stt_provider: "local",
   stt_fallback_local: true,
-  cloud_live_draft: true,
+  cloud_live_draft: false,
   oai_stt_base_url: "https://api.groq.com/openai/v1",
   oai_stt_model: "whisper-large-v3",
   oai_stt_key: "",
@@ -354,24 +354,19 @@ export interface TranscriptEvent {
 // "ru"/"en" → бейдж RU/EN. Незнакомое значение трактуется как null.
 export type DetectedLang = "ru" | "en" | null;
 
-// Живой (негейченый) частичный текст — стримится в пилюлю во время записи.
-// text — полный (committed + volatile), для обратной совместимости со старыми
-// слушателями. committed — стабильный префикс, который НЕ переписывается
-// (рендерим обычным цветом). volatile — изменчивый «хвост» (рендерим серым).
+// Локальная обработка не разрешает показ. Подтверждение относится только к reviewId.
 export interface PartialEvent {
-  text: string;
-  committed: string;
-  volatile: string;
-  // true — text/committed/volatile уже прошли live postprocess и пригодны
-  // для показа в синей пилюле во время записи.
+  text?: string;
+  committed?: string;
+  volatile?: string;
   processed?: boolean;
-  // true — это уже финальный исправленный preview после postprocess/LLM,
-  // который overlay показывает во время status=="transcribing" вместо raw live draft.
+  recognized?: boolean;
+  settled?: boolean;
+  prepared?: boolean;
+  reviewId?: number;
+  retry?: boolean;
   final?: boolean;
-  // seq — монотонный счётчик диктовки; отбрасываем партиалы старее текущей записи.
   seq?: number;
-  // Язык диктовки для бейджа (контракт overlay). Партиалы, отброшенные
-  // seq-дедупом, lang тоже НЕ применяют.
   lang?: DetectedLang;
 }
 

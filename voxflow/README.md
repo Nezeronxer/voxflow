@@ -25,7 +25,7 @@ From the repository root:
 cargo fmt --manifest-path voxflow/src-tauri/Cargo.toml --all -- --check
 cargo clippy --locked --manifest-path voxflow/src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --locked --manifest-path voxflow/src-tauri/Cargo.toml --lib
-python3 script/check_versions.py --tag v3.0.2
+python3 script/check_versions.py --tag v3.0.3
 ```
 
 ## Packaging
@@ -152,7 +152,7 @@ package and its matching `SHA256SUMS-linux.txt`, run:
 
 ```sh
 grep -E '^[0-9a-f]{64}  VoxFlow-3\.0\.2-linux-x64\.pkg\.tar\.zst$' SHA256SUMS-linux.txt | sha256sum --check - &&
-  sudo pacman -U ./VoxFlow-3.0.2-linux-x64.pkg.tar.zst
+  sudo pacman -U ./VoxFlow-3.0.3-linux-x64.pkg.tar.zst
 ```
 
 The AppImage replaces itself with the verified release asset
@@ -182,7 +182,7 @@ Settings button opens the release page: install the new package with `apt`,
 Для проверки капсулы и вставки на Windows, macOS и Linux запустите CI вручную
 на нужной ветке. Тесты используют отдельный каталог, две синтетические фразы на русском
 и [английский образец whisper.cpp](https://github.com/ggml-org/whisper.cpp/blob/master/samples/jfk.wav).
-Они проверяют распознавание, поступление слов в окно, абзацы после паузы и вставку.
+Они проверяют распознавание, отсутствие черновиков, прокрутку, отмену и однократную вставку после подтверждения.
 
 Для сравнения моделей в Linux и macOS укажите тестовый каталог данных с подкаталогом
 `models` и папку WAV с файлами `ru-*.wav` и `en-*.wav`. Команда выполняется из `voxflow/src-tauri`.

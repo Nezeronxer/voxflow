@@ -30,7 +30,7 @@ test("whitespace-only recording draft without fragments is ignored", () => {
   assert.equal(resolved.preview, null);
 });
 
-test("a correction for the same sequence is accepted", () => {
+test("a local correction is still not an approved preview", () => {
   const resolved = resolve("recording", 52, -1, {
     processed: true,
     text: "the corrected phrase",
@@ -40,7 +40,7 @@ test("a correction for the same sequence is accepted", () => {
   });
 
   assert.equal(resolved.currentSeq, 52);
-  assert.equal(resolved.preview.text, "the corrected phrase");
+  assert.equal(resolved.preview, null);
 });
 
 test("final text stays exact, including newlines, after a shorter live draft", () => {
@@ -76,27 +76,26 @@ test("an older final cannot overwrite a newer session", () => {
   assert.equal(resolved.preview, null);
 });
 
-test("shorter guesses cannot erase the last words or a word ending", () => {
-  const full = "проверь распознавание речи";
-  for (const text of ["проверь", "проверь распознавание реч", "проверь речи"]) {
-    assert.equal(resolve("recording", 9, -1, {seq: 9, processed: true, text}, full).preview, null);
+test("drafts of every length stay hidden even after a pause", () => {
+  for (const text of ["проверь", "проверь фразу", "проверь фразу ещё раз"]) {
+    for (const status of ["recording", "transcribing", "idle"]) {
+      for (const extra of [{}, { processed: true }, { recognized: true }, { settled: true }]) {
+        assert.equal(resolve(status, 9, -1, {seq: 9, processed: true, text, ...extra}).preview, null);
+      }
+    }
   }
-  for (const text of ["проверь отображение речи", full + " сейчас"]) {
-    assert.equal(resolve("recording", 9, -1, {seq: 9, processed: true, text}, full).preview.text, text);
-  }
-  assert.equal(resolve("recording", 9, -1, {seq: 10, processed: true, text: "заново"}, full).preview.text, "заново");
 });
 
-test("complete recognition precedes rewrite and cannot overwrite prepared insertion", () => {
+test("unrefined recognition stays hidden before and after review", () => {
   const text = "  Всё готово.\n\nДа.  ";
   const recognition = {seq: 7, processed: true, recognized: true, settled: true, text};
-  const result = resolve("transcribing", 7, -1, recognition, "длинный черновик с лишними словами");
-  assert.equal(result.preview.text, text);
+  const result = resolve("transcribing", 7, -1, recognition);
+  assert.equal(result.preview, null);
   assert.equal(previewState.wordTokens(text).join(""), text);
   assert.equal(result.finalSeq, -1);
-  const prepared = resolve("transcribing", 7, -1, {seq: 7, prepared: true, text: " Да. "}, text);
+  const prepared = resolve("transcribing", 7, -1, {seq: 7, prepared: true, text: " Да. "});
   assert.equal(prepared.preview.text, " Да. ");
-  assert.equal(resolve("transcribing", 7, -1, recognition, " Да. ", 7).preview, null);
-  assert.equal(resolve("idle", 7, -1, {seq: 7, final: true, text: " Да. "}, " Да. ", 7).preview.text, " Да. ");
+  assert.equal(resolve("transcribing", 7, -1, recognition).preview, null);
+  assert.equal(resolve("idle", 7, -1, {seq: 7, final: true, text: " Да. "}).preview.text, " Да. ");
   assert.equal(resolve("idle", 7, -1, {seq: 7, text: "эхо"}).preview, null);
 });

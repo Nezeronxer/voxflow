@@ -1,26 +1,26 @@
 # VoxFlow 3.0
 
 Диктуйте по-русски и по-английски в чате, браузере, редакторе или терминале.
-VoxFlow показывает черновик во время записи и вставляет готовый текст туда, где стоит курсор.
+После записи VoxFlow показывает готовый текст. Проверьте его и нажмите **Вставить** или **Отмена**.
 После загрузки моделей можно работать без интернета, аккаунта и API-ключа.
 Официальные сборки бесплатны для личного использования.
 
-**[Скачать VoxFlow 3.0.2](https://github.com/Nezeronxer/voxflow/releases/tag/v3.0.2)** · [Первая диктовка](#первая-диктовка) · [Выбор модели](#выбор-модели) · [Все выпуски](https://github.com/Nezeronxer/voxflow/releases)
+**[Скачать VoxFlow 3.0.3](https://github.com/Nezeronxer/voxflow/releases/tag/v3.0.3)** · [Первая диктовка](#первая-диктовка) · [Выбор модели](#выбор-модели) · [Все выпуски](https://github.com/Nezeronxer/voxflow/releases)
 
 ![Главная VoxFlow 3.0 в тёмной теме с кнопкой записи, подсказкой клавиши и двумя последними диктовками](docs/screenshots/voxflow-3-home.png)
 
 ## Скачать и установить
 
-| Система | Файл версии 3.0.2 | Установка |
+| Система | Файл версии 3.0.3 | Установка |
 | --- | --- | --- |
-| Windows 10 или 11, x64 | [Установщик EXE](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/VoxFlow-Setup-3.0.2.exe) | Запустите мастер и выберите папку. |
-| macOS 11 и новее, Apple Silicon | [DMG](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/VoxFlow-macOS-3.0.2-arm64-signed-unnotarized.dmg) · [Архив приложения](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/VoxFlow-macOS-3.0.2-arm64-signed-unnotarized.app.zip) | Перетащите VoxFlow в «Программы». |
-| Linux x64 | [AppImage](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/VoxFlow-3.0.2-linux-x64.AppImage) | Разрешите выполнение файла и откройте его. |
-| Debian, Ubuntu и производные | [DEB](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/VoxFlow-3.0.2-linux-x64.deb) | Откройте пакет в центре приложений. |
-| Fedora, openSUSE | [RPM](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/VoxFlow-3.0.2-linux-x64.rpm) | Установите через менеджер пакетов. |
-| Arch Linux, Manjaro, EndeavourOS | [Пакет pacman](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/VoxFlow-3.0.2-linux-x64.pkg.tar.zst) | В папке загрузки выполните `sudo pacman -U ./VoxFlow-3.0.2-linux-x64.pkg.tar.zst`. |
+| Windows 10 или 11, x64 | [Установщик EXE](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.3/VoxFlow-Setup-3.0.3.exe) | Запустите мастер и выберите папку. |
+| macOS 11 и новее, Apple Silicon | [DMG](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.3/VoxFlow-macOS-3.0.3-arm64-signed-unnotarized.dmg) · [Архив приложения](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.3/VoxFlow-macOS-3.0.3-arm64-signed-unnotarized.app.zip) | Перетащите VoxFlow в «Программы». |
+| Linux x64 | [AppImage](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.3/VoxFlow-3.0.3-linux-x64.AppImage) | Разрешите выполнение файла и откройте его. |
+| Debian, Ubuntu и производные | [DEB](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.3/VoxFlow-3.0.3-linux-x64.deb) | Откройте пакет в центре приложений. |
+| Fedora, openSUSE | [RPM](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.3/VoxFlow-3.0.3-linux-x64.rpm) | Установите через менеджер пакетов. |
+| Arch Linux, Manjaro, EndeavourOS | [Пакет pacman](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.3/VoxFlow-3.0.3-linux-x64.pkg.tar.zst) | В папке загрузки выполните `sudo pacman -U ./VoxFlow-3.0.3-linux-x64.pkg.tar.zst`. |
 
-Контрольные суммы SHA-256 для [Windows](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/SHA256SUMS-windows.txt), [macOS](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/SHA256SUMS.txt) и [Linux](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.2/SHA256SUMS-linux.txt).
+Контрольные суммы SHA-256 для [Windows](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.3/SHA256SUMS-windows.txt), [macOS](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.3/SHA256SUMS.txt) и [Linux](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.3/SHA256SUMS-linux.txt).
 
 <details>
 <summary>Windows · подпись и WebView2</summary>
@@ -71,15 +71,16 @@ curl -fsSL https://raw.githubusercontent.com/Nezeronxer/voxflow/master/script/in
 1. Разрешите доступ к микрофону. В разделе **Модели распознавания** дождитесь загрузки модели или выберите её вручную.
 2. Поставьте курсор в поле, куда хотите вставить текст.
 3. Зажмите правый <kbd>Ctrl</kbd> в Windows и Linux или правый <kbd>Option</kbd> в macOS. Произнесите фразу и отпустите клавишу.
-4. Проверьте результат в поле. Если нужно вставить его ещё раз, нажмите на текст последней диктовки на главной.
+4. Прочитайте текст в плашке. Длинные фразы можно прокручивать. Нажмите **Вставить**, чтобы отправить текст в выбранное поле, или **Отмена**, чтобы его отбросить.
+5. Если ИИ не смог обработать фразу, нажмите **Повторить**. Заново диктовать не нужно. После успешной обработки проверьте текст и подтвердите вставку.
 
-<kbd>Esc</kbd> отменяет запись. В **Настройках** можно выбрать микрофон, сменить клавишу,
+<kbd>Esc</kbd> отменяет запись, обработку или ожидание подтверждения. В **Настройках** можно выбрать микрофон, сменить клавишу,
 переключиться на режим «нажать для старта, нажать для остановки» и изменить размер плашки от 75 до 150 %.
 
 ## Что изменилось в 3.0
 
 - **Главная** показывает кнопку записи, подсказку с вашей клавишей и две последние диктовки.
-- **Плашка** показывает черновик с пунктуацией, словарём и исправлениями. Если включён ИИ, он обрабатывает итоговый текст после записи.
+- **Плашка** показывает результат после применения словаря, исправлений и включённой постобработки. Печать по ходу речи отключена. Текст ждёт вашего подтверждения без таймера.
 - **Каталог** получил 20 новых моделей. Прерванную загрузку можно продолжить. Перед установкой VoxFlow сверяет SHA-256.
 - **История** позволяет искать по тексту и фильтровать записи нажатием на название приложения.
 - **Словарь** объединяет замены, исправления и сниппеты. При переключении между ними введённый текст сохраняется.
@@ -115,7 +116,9 @@ curl -fsSL https://raw.githubusercontent.com/Nezeronxer/voxflow/master/script/in
 
 ## Если текст не появился
 
-Сначала проверьте **Историю**. Если там есть нужная фраза, нажмите **Копировать** и вставьте её вручную.
+Если в плашке ещё виден текст, нажмите **Вставить**. Если активное окно сменилось, после подтверждения VoxFlow сохранит текст в буфере и предупредит об этом. Вернитесь в нужное поле и вставьте текст вручную.
+
+Если плашка уже закрылась, проверьте **Историю**. Если там есть нужная фраза, нажмите **Копировать** и вставьте её вручную.
 Затем проверьте способ вставки в разделе **Модели постобработки → Дополнительно** и разрешения системы.
 Если записи нет, проверьте микрофон в **Настройках** и убедитесь, что выбранная модель скачана.
 

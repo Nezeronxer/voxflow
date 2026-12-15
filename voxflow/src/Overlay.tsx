@@ -6,7 +6,7 @@
 // Состояния капсулы (классы aq-* в overlay.css):
 //   idle   - тонкая приглушённая полоска, при наведении подсказка с клавишей;
 //   rec    - 5 белых полосок по громкости ("level") + метка моделей (распознавание · ИИ);
-//   stream - пришёл partial: живой текст, слева мини-волна из 3 полосок;
+//   stream - готовый текст с кнопками подтверждения или результат вставки;
 //   trans  - три точки с бегущей волной яркости;
 //   latch  - подтверждение двойного тапа одной строкой;
 //   notice - краткое предупреждение (no_model / error) поверх любого состояния.
@@ -17,7 +17,6 @@
 // без setState на кадр (60 fps).
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { emit } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { cursorPosition, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
 import { getSettings, IS_TAURI_RUNTIME, subscribe } from "./api";
@@ -39,6 +38,7 @@ import { prettyHotkey } from "./ui";
 import type {
   OverlayStatus,
   PartialEvent,
+  DetectedLang,
   NoModelEvent,
   SttModeEvent,
   LevelEvent,
@@ -50,20 +50,6 @@ import type {
 // Режим пилюли = статус бэкенда + локальные надстройки (stream/notice).
 type PillMode = "idle" | "rec" | "stream" | "trans" | "latch" | "notice";
 
-// Контракт мультиязычности (RU/EN/auto): события "partial" и "status" МОГУТ
-// нести опциональное поле lang: "ru" | "en" | null — язык, определённый STT.
-// Бэкенд начнёт слать его следующей волной; до неё (и при lang:null) фронт
-// работает как раньше. Бейдж языка капсула больше не рисует: метка занята
-// моделями распознавания и ИИ. Расширение типизировано локально.
-type DetectedLang = "ru" | "en" | null;
-type PartialWithLang = PartialEvent & {
-  lang?: DetectedLang;
-  final?: boolean;
-  settled?: boolean;
-  prepared?: boolean;
-  recognized?: boolean;
-  processed?: boolean;
-};
 // "status": legacy-строка ЛИБО атомарный объект. seq отсекает late partial
 // прошлой диктовки ещё до первого partial новой; latched не даёт кратко показать
 // обычное удержание перед подтверждением двойного нажатия.
@@ -151,14 +137,35 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
   // Модель ИИ-обработки из "status".ai; null - бэкенд не прислал.
   const [ai, setAi] = useState<OverlayAi | null>(null);
 
-  // Поток ПО СЛОВАМ: partial-тики приходят раз в 220–420 мс целыми кусками, и
-  // распознавание переписывает хвост. Изменения обновляют слова на месте,
-  // анимация применяется к новым словам. committedLen — граница
-  // «стабильно/изменчиво» в символах (белое/серое).
   const textRef = useRef("");
   const committedLenRef = useRef(0);
   const tokensRef = useRef<string[]>([]);
-  const preparedSeqRef = useRef(-1);
+  const [review, setReview] = useState<{ id: number; retry: boolean } | null>(null);
+  const lastReview = useRef(0);
+  const [deciding, setDeciding] = useState(false);
+  const decide = async (accept: boolean) => {
+    if (!review || deciding) return;
+    const { id } = review;
+    setDeciding(true);
+    try {
+      if (IS_TAURI_RUNTIME && !await invoke<boolean>("review_decision", { id, accept })) return;
+      if (lastReview.current !== id) return;
+      setReview(null);
+      if (!accept || review.retry) {
+        textRef.current = "";
+        committedLenRef.current = 0;
+        paintWords();
+      }
+      if (!IS_TAURI_RUNTIME) {
+        statusRef.current = "idle";
+        setStatus("idle");
+      }
+    } catch {
+      setNotice("Не удалось подтвердить. Попробуйте ещё раз.");
+    } finally {
+      if (lastReview.current === id) setDeciding(false);
+    }
+  };
   const wordsHostRef = useRef<HTMLSpanElement | null>(null);
   const hasPreviewRef = useRef(false);
   const [hasPreview, setHasPreview] = useState(false);
@@ -198,7 +205,6 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
 
   // Перерисовать поток слов в DOM напрямую (без React-рендера на каждый partial).
   // Исправления обновляют существующие узлы без повторной анимации.
-  // Проявляются только новые слова во время записи.
   const paintWords = () => {
     const tokens = wordTokens(textRef.current);
     const host = wordsHostRef.current;
@@ -260,10 +266,10 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
       if (demoScaleParam !== null && Number.isFinite(demoScale)) {
         setOverlayScale(normalizeOverlayScale(demoScale));
       }
-      if (demo === "recording" || demo === "stream" || demo === "long") {
+      if (demo === "recording") {
         statusRef.current = "recording";
         setStatus("recording");
-      } else if (demo === "processing" || demo === "stream-processing") {
+      } else if (demo === "processing" || demo === "retry" || demo === "stream" || demo === "long") {
         statusRef.current = "transcribing";
         setStatus("transcribing");
       } else if (demo === "error") {
@@ -273,11 +279,15 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
         finalHoldRef.current = true;
         setFinalHold(true);
       }
-      if (demo === "stream" || demo === "stream-processing" || demo === "final" || demo === "long") {
+      if (demo === "stream" || demo === "retry" || demo === "final" || demo === "long") {
+        if (demo !== "final") {
+          lastReview.current = 1;
+          setReview({ id: 1, retry: demo === "retry" });
+        }
         textRef.current = demo === "long"
           ? "Проверь, как работает диктовка на русском и английском языках. После паузы начни новый абзац.\n\nСохрани результат в истории и отправь мне короткий отчёт с результатами тестирования."
-          : demo === "final" ? "Добавь автоматические тесты для Windows." : "Добавь автоматические тесты для Windows";
-        committedLenRef.current = Array.from(demo === "final" ? textRef.current : "Добавь автоматические тесты").length;
+          : demo === "retry" ? "Не удалось обработать текст." : "Добавь автоматические тесты для Windows.";
+        committedLenRef.current = Array.from(textRef.current).length;
         paintWords();
       }
       if (demo) {
@@ -444,6 +454,10 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
         currentSeqRef.current = seq;
         if (seq > levelSeqRef.current) levelSeqRef.current = seq;
       }
+      if (newSession || v === "idle") {
+        setReview(null);
+        setDeciding(false);
+      }
       if (v === "recording" && typeof p === "object" && p?.latched === true) {
         showLatch();
       }
@@ -470,7 +484,6 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
           lastLevelAtRef.current = 0;
         }
       } else if (v === "transcribing") {
-        // Последний текст остаётся виден до готового итога.
         kickLevel();
       } else {
         clearLatch();
@@ -484,50 +497,32 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
       applyAi(typeof p === "object" && p !== null ? p.ai : undefined);
     });
 
-    // React may mount the text host after the first two frames on a busy
-    // desktop. Require a painted frame with this exact text before the ack.
-    const acknowledgePaint = (seq: number, text: string) => {
-      const deadline = performance.now() + 750;
-      let ready: HTMLSpanElement | null = null;
-      const frame = () => {
-        if (!alive || currentSeqRef.current !== seq || finalSeqRef.current === seq ||
-            statusRef.current === "idle") return;
-        const host = wordsHostRef.current;
-        const viewport = scrollRef.current;
-        if (host?.isConnected && host.textContent === text && viewport?.clientHeight) {
-          if (host === ready && viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 2) {
-            void emit(`preview-painted-${seq}`).catch(() => {});
-            return;
-          }
-          viewport.scrollTop = viewport.scrollHeight;
-          ready = host;
-        } else {
-          ready = null;
-        }
-        if (performance.now() < deadline) requestAnimationFrame(frame);
-      };
-      requestAnimationFrame(frame);
-    };
-
-    const offPartial = subscribe<PartialWithLang>("partial", (e) => {
+    const offPartial = subscribe<PartialEvent>("partial", (e) => {
+      const id = e.payload.reviewId;
+      if (e.payload.prepared && (!id || !Number.isSafeInteger(id) || id <= lastReview.current)) return;
       const resolved = resolveOverlayPreviewEvent(
         statusRef.current,
         currentSeqRef.current,
         finalSeqRef.current,
         e.payload,
-        textRef.current,
-        preparedSeqRef.current,
       );
       currentSeqRef.current = resolved.currentSeq;
       finalSeqRef.current = resolved.finalSeq;
       const preview = resolved.preview;
       if (preview == null) return;
-      if (e.payload.prepared && e.payload.seq != null) {
-        const seq = e.payload.seq;
-        preparedSeqRef.current = seq;
-        if (IS_TAURI_RUNTIME) acknowledgePaint(seq, preview.text);
+      if (e.payload.prepared && id) {
+        lastReview.current = id;
+        setDeciding(false);
+        setReview({ id, retry: e.payload.retry === true });
+        setNotice(null);
+        clearLatch();
+        showText(preview.text, preview.committedLen);
+        stopScrollRaf();
+        if (scrollRef.current) scrollRef.current.scrollTop = 0;
+        return;
       }
       if (preview.isFinal) {
+        setReview(null);
         showText(preview.text, preview.committedLen);
         finalHoldRef.current = true;
         setFinalHold(true);
@@ -538,10 +533,6 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
         }, finalPreviewHoldMs(preview.text));
         return;
       }
-      if (textRef.current === preview.text && committedLenRef.current === preview.committedLen) {
-        return;
-      }
-      showText(preview.text, preview.committedLen);
     });
 
     // Громкость микрофона (~33 мс при записи). Дедуп отдельным счётчиком: level
@@ -624,11 +615,11 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
   // Метка «GigaAM · ИИ gemma4:e2b» живёт только во время диктовки.
   const metaLabel =
     mode === "stream"
-      ? [{ text: finalHold ? "Итог" : status === "transcribing" ? "Обработка" : "Черновик", warn: false }]
+      ? finalHold ? [{ text: "Вставлено", warn: false }] : null
       : mode === "rec" || mode === "trans"
         ? overlayMetaLabel(model, ai)
         : null;
-  const showOffline = offline && mode === "stream";
+  const showOffline = offline && mode === "stream" && !review;
 
   const pillHitRect = () => {
     const rect = pillRef.current?.getBoundingClientRect();
@@ -781,7 +772,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
     });
   };
   const onPillPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || (e.target as Element).closest("button, .aq-review .aq-text")) return;
     if (!pointInPillHit(e.clientX, e.clientY)) return;
     const fromPill = !!pillRef.current?.contains(e.target as Node);
     const pixelRatio = window.devicePixelRatio || 1;
@@ -859,7 +850,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
           clampLayerToViewport();
           saveLayerPosition();
         } else if (p.fromPill && elapsed < 550) {
-          await invoke("overlay_click").catch(() => {});
+          if (!review) await invoke("overlay_click").catch(() => {});
         }
         return;
       }
@@ -873,7 +864,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
         await applyManualDrag(p, false);
         await invoke("overlay_commit_position").catch(() => {});
       } else if (p.fromPill && elapsed < 550) {
-        await invoke("overlay_click").catch(() => {});
+        if (!review) await invoke("overlay_click").catch(() => {});
       }
     };
     void finish();
@@ -916,7 +907,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
         data-scale={overlayScale.toFixed(2)}
       >
         <div
-          className={`aq-pill aq-${mode}${metaLabel || showOffline ? " aq-has-meta" : ""}`}
+          className={`aq-pill aq-${mode}${metaLabel || showOffline ? " aq-has-meta" : ""}${review ? " aq-review" : ""}`}
           ref={pillRef}
           data-mode={mode}
           data-status={status}
@@ -961,6 +952,14 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
                 {/* Слова пишет paintWords напрямую; React детей не рендерит. */}
                 <span ref={attachWordsHost} />
               </div>
+              {review && (
+                <div className="aq-review-actions" key={review.id} onPointerDown={(e) => e.stopPropagation()}>
+                  <button type="button" disabled={deciding} onClick={() => void decide(false)}>Отмена</button>
+                  <button type="button" className="aq-accept" disabled={deciding} onClick={(e) => { if (e.detail <= 1) void decide(true); }}>
+                    {review.retry ? "Повторить" : "Вставить"}
+                  </button>
+                </div>
+              )}
             </div>
           </>
         ) : null}
