@@ -318,7 +318,7 @@ end;
 
 procedure SizeAction(Button: TNewButton);
 begin
-  Button.Top := Button.Top - ScaleY(4);
+  Button.Top := Button.Top - ScaleY(11);
   Button.Height := Button.Height + ScaleY(8);
   Button.Width := Button.Width + ScaleX(12);
 end;
@@ -328,6 +328,7 @@ begin
   ExtractTemporaryFile('folder.png');
   with WizardForm.SelectDirBitmapImage do
   begin
+    BackColor := clNone;
     PngImage.LoadFromFile(ExpandConstant('{tmp}\folder.png'));
     Stretch := True;
   end;
