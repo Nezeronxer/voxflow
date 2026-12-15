@@ -35,13 +35,18 @@ window.addEventListener(
 
 const isOverlay = window.location.hash.includes("overlay");
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>{isOverlay ? <Overlay /> : <App />}</React.StrictMode>,
-);
+const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
+const params = new URLSearchParams(location.search);
+const review = import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)
+  && params.has("agentation") && ["localhost", "127.0.0.1"].includes(location.hostname);
 
-// Аннотации доступны только в локальном предпросмотре с демонстрационными данными.
-if (import.meta.env.DEV && !isOverlay && !("__TAURI_INTERNALS__" in window)
-    && location.search.includes("agentation") && ["localhost", "127.0.0.1"].includes(location.hostname)) {
+if (import.meta.env.DEV && review && params.has("capsule")) {
+  void import("./OverlayReview").then(({default: OverlayReview}) => root.render(<OverlayReview />));
+} else {
+  root.render(<React.StrictMode>{isOverlay ? <Overlay /> : <App />}</React.StrictMode>);
+}
+
+if (import.meta.env.DEV && review) {
   void import("agentation").then(({ Agentation }) => {
     const host = document.body.appendChild(document.createElement("div"));
     ReactDOM.createRoot(host).render(<Agentation endpoint="http://localhost:4747" />);

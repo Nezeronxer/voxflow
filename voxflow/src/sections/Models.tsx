@@ -113,7 +113,7 @@ function ModelSignal({model, language}: {model: ModelInfo; language: string}) {
     errors.en != null && `английский ${errors.en.toLocaleString("ru-RU")} %`].filter(Boolean).join(", ");
   const hint = `Распознавание — ${level} из 5. Ошибки на FLEURS по данным Handy — ${rates}. Оценка для семейства модели.`;
   return <span className="model-signal" role="img" aria-label={hint} title={hint}>
-    {[1,2,3,4,5].map((n) => <i key={n} className={n <= level ? "lit" : ""} style={{height: 3 + 3 * n}} />)}
+    {[1,2,3,4,5].map((n) => <i key={n} className={n <= level ? "lit" : ""} style={{height: 2 + 2 * n}} />)}
   </span>;
 }
 
@@ -142,7 +142,6 @@ function ModelRow({
   const [deleting, setDeleting] = useState(false);
   return (
     <div className="model-row">
-      <ModelSignal model={model} language={language} />
       <div className="model-info">
         <div className="model-name">
           {cleanLabel(model.label || model.name)}
@@ -161,6 +160,7 @@ function ModelRow({
           </div>
         )}
       </div>
+      <ModelSignal model={model} language={language} />
       {dl ? (
         <DownloadProgress name={model.name} prog={dl} />
       ) : model.installed && confirming ? (
@@ -199,8 +199,7 @@ function ModelRow({
           </button>
         </div>
       ) : (
-        <button className="btn btn-sm" onClick={() => onDownload(model.name)}>
-          <Icon.Download className="ico" />
+        <button type="button" className="model-download" aria-label={`Скачать ${model.label}`} onClick={() => onDownload(model.name)}>
           Скачать
         </button>
       )}
@@ -406,7 +405,7 @@ export default function Models({
       {main}
       <details className="card settings-advanced">
         <summary>Дополнительно</summary>
-        <Field icon={Icon.Cube} label="Потоки процессора" hint="В крайнем левом положении число потоков выбирается автоматически.">
+        <Field icon="cpu" label="Потоки процессора" hint="В крайнем левом положении число потоков выбирается автоматически.">
           <SettingSlider label="Потоки процессора" min={0} max={32}
             value={settings.threads} formatted={settings.threads === 0 ? "Авто" : String(settings.threads)}
             onChange={(threads) => update({ threads })} />

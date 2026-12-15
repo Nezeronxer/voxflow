@@ -101,6 +101,9 @@ jobs:
           $ErrorActionPreference = "Stop"
           $requiredFiles = @(
             "voxflow/src-tauri/target/release/voxflow.exe",
+            "voxflow/src-tauri/target/release/transcribe.dll",
+            "voxflow/src-tauri/target/release/ggml-cpu-x64.dll",
+            "voxflow/src-tauri/target/release/ggml-cpu-haswell.dll",
             "voxflow/src-tauri/resources/vad/silero_vad.onnx"
           )
           foreach ($path in $requiredFiles) {
@@ -267,6 +270,9 @@ jobs:
 
           $requiredInstalledFiles = @(
             $exe,
+            (Join-Path $installRoot "transcribe.dll"),
+            (Join-Path $installRoot "ggml-cpu-x64.dll"),
+            (Join-Path $installRoot "ggml-cpu-haswell.dll"),
             (Join-Path $installRoot "msvcp140.dll"),
             (Join-Path $installRoot "msvcp140_1.dll"),
             (Join-Path $installRoot "vcruntime140.dll"),

@@ -11,6 +11,22 @@ pub struct Recognizer {
     options: RunOptions,
 }
 
+fn init_backends() -> Result<(), String> {
+    // В AppImage linuxdeploy может перенести libtranscribe, но модули остаются в ресурсах.
+    #[cfg(target_os = "linux")]
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| {
+            exe.parent()
+                .map(|bin| bin.join("../lib/VoxFlow/resources/asr-linux"))
+        })
+        .filter(|dir| dir.is_dir())
+    {
+        return transcribe_cpp::init_backends(dir).map_err(|e| e.to_string());
+    }
+    transcribe_cpp::init_backends_default().map_err(|e| e.to_string())
+}
+
 impl Recognizer {
     pub fn matches(&self, s: &Settings) -> bool {
         self.name == s.local_asr_model
@@ -44,6 +60,12 @@ impl Recognizer {
 
     pub fn load(s: &Settings) -> Result<Self> {
         let path = models::selected_file(&s.local_asr_model, &s.language)?;
+        // Выбор подходящего CPU-модуля делается один раз до первой сессии.
+        static BACKENDS: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+        BACKENDS
+            .get_or_init(init_backends)
+            .as_ref()
+            .map_err(|e| anyhow::anyhow!("Не удалось запустить движок распознавания: {e}"))?;
         let model = Model::load(path).context("Не удалось открыть модель распознавания")?;
         let session = model.session_with(&SessionOptions {
             n_threads: s.effective_threads() as i32,

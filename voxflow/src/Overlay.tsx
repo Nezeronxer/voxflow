@@ -125,7 +125,7 @@ const BAR_MAX_H = 18;
 
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
-export default function Overlay() {
+export default function Overlay({previewScene}: {previewScene?: string} = {}) {
   const [status, setStatus] = useState<OverlayStatus>("idle");
   // Зеркало статуса для rAF-цикла громкости (без пересоздания цикла на setState).
   const statusRef = useRef<OverlayStatus>("idle");
@@ -253,14 +253,14 @@ export default function Overlay() {
     if (IS_TAURI_RUNTIME) return;
     const query = window.location.hash.split("?")[1] ?? "";
     const demoParams = new URLSearchParams(query);
-    const demo = demoParams.get("demo");
+    const demo = previewScene ?? demoParams.get("demo");
     const timer = setTimeout(() => {
       const demoScaleParam = demoParams.get("scale");
       const demoScale = Number(demoScaleParam);
       if (demoScaleParam !== null && Number.isFinite(demoScale)) {
         setOverlayScale(normalizeOverlayScale(demoScale));
       }
-      if (demo === "recording" || demo === "stream") {
+      if (demo === "recording" || demo === "stream" || demo === "long") {
         statusRef.current = "recording";
         setStatus("recording");
       } else if (demo === "processing" || demo === "stream-processing") {
@@ -269,9 +269,15 @@ export default function Overlay() {
       } else if (demo === "error") {
         setNotice("Не удалось вставить текст");
       }
-      if (demo === "stream" || demo === "stream-processing") {
-        textRef.current = "Добавь автоматические тесты для Windows";
-        committedLenRef.current = Array.from("Добавь автоматические тесты").length;
+      if (demo === "final") {
+        finalHoldRef.current = true;
+        setFinalHold(true);
+      }
+      if (demo === "stream" || demo === "stream-processing" || demo === "final" || demo === "long") {
+        textRef.current = demo === "long"
+          ? "Проверь, как работает диктовка на русском и английском языках. После паузы начни новый абзац.\n\nСохрани результат в истории и отправь мне короткий отчёт с результатами тестирования."
+          : demo === "final" ? "Добавь автоматические тесты для Windows." : "Добавь автоматические тесты для Windows";
+        committedLenRef.current = Array.from(demo === "final" ? textRef.current : "Добавь автоматические тесты").length;
         paintWords();
       }
       if (demo) {
@@ -897,7 +903,7 @@ export default function Overlay() {
     <div
       className="aq-root"
       ref={rootRef}
-      onPointerDown={onPillPointerDown}
+      onPointerDown={previewScene ? undefined : onPillPointerDown}
       onPointerMove={onPillPointerMove}
       onPointerUp={onPillPointerUp}
       onPointerCancel={onPillPointerCancel}

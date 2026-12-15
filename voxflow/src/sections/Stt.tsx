@@ -150,7 +150,7 @@ export default function Stt({
       </div>
 
       <Field
-        icon={Icon.Book} label="Язык"
+        icon="translate" label="Язык"
         hint="Если модель не поддерживает новый язык, включится автоматический выбор."
       >
         <Select
@@ -161,7 +161,7 @@ export default function Stt({
       </Field>
 
       <Field
-        icon={Icon.Wave} label="Где распознавать"
+        icon="waveform" label="Где распознавать"
         hint={
           isLocal
             ? "Звук не покидает компьютер. Модели — в разделе «Модели распознавания»."
@@ -191,7 +191,7 @@ export default function Stt({
       </Field>
 
       <Field
-        icon={Icon.Cube} label="Выгружать модели в простое"
+        icon="memory" label="Выгружать модели в простое"
         hint="После перерыва первая фраза может занять больше времени."
       >
         <Switch
@@ -202,10 +202,10 @@ export default function Stt({
 
       {settings.asr_unload_idle && (
         <Field
-          icon={Icon.Clock} label="Время до выгрузки"
+          icon="timer" label="Время до выгрузки"
           hint="Стрелки меняют время на одну минуту."
         >
-          <SettingSlider label="Время до выгрузки" min={1} max={1440}
+          <SettingSlider label="Время до выгрузки" min={1} max={1440} logarithmic
             value={settings.asr_unload_after_min} formatted={`${settings.asr_unload_after_min} мин`}
             onChange={(v) => update({asr_unload_after_min: v})} />
         </Field>

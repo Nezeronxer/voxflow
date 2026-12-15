@@ -214,11 +214,11 @@ export default function LocalLlm({
             ) : (
               <button
                 type="button"
-                className="btn btn-sm"
+                className="model-download"
+                aria-label={`Скачать ${m.label}`}
                 disabled={busy}
                 onClick={() => void onDownload(m.id)}
               >
-                <Icon.Download className="ico" />
                 Скачать
               </button>
             )}

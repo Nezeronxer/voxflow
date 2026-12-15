@@ -141,6 +141,13 @@ jobs:
             exit 1
           fi
           desktop="$(cat "${desktop_files[0]}")"
+          # Проверяем исполняемый файл в распакованном пакете без путей Cargo.
+          packaged="$deb_dir/usr/lib/VoxFlow/resources/asr-linux"
+          test -s "$packaged/libggml-cpu-x64.so"
+          test -s "$packaged/libggml-cpu-haswell.so"
+          env -u LD_LIBRARY_PATH ldd "$deb_dir/usr/bin/voxflow" | tee "$deb_dir/linked.txt"
+          grep -q 'libtranscribe.*asr-linux/' "$deb_dir/linked.txt"
+          if grep -q 'not found' "$deb_dir/linked.txt"; then exit 1; fi
           rm -rf "$deb_dir"
           rpm_requires="$(rpm -qp --requires "$rpm_pkg")"
 

@@ -43,6 +43,11 @@ sha2 = "0.10.9"
 # prebuilt-бинарей (download-binaries) — cmake/clang не нужны, onnxruntime.dll
 # не дистрибутируется. CPU EP по умолчанию.
 ort = "=2.0.0-rc.12"
+
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["dynamic-backends"] }
+
+[target.'cfg(not(any(windows, target_os = "linux")))'.dependencies]
 transcribe-cpp = { version = "=0.6.0", default-features = false }
 
 [target.'cfg(windows)'.dependencies]

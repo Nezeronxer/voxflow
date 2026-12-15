@@ -84,6 +84,8 @@ Source: "..\voxflow\src-tauri\resources\windows-prerequisites\MicrosoftEdgeWebvi
 Source: "assets\progress-grad.bmp"; Flags: dontcopy noencryption
 ; Main executable.
 Source: "{#SrcDir}\voxflow.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcDir}\transcribe.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcDir}\ggml*.dll"; DestDir: "{app}"; Flags: ignoreversion
 ; App-local Microsoft VC++ CRT/OpenMP. This keeps the per-user install free of a
 ; VC_redist elevation/UAC step.
 Source: "..\voxflow\src-tauri\resources\windows-redist\*"; DestDir: "{app}"; Flags: ignoreversion

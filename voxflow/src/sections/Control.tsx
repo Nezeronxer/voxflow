@@ -7,7 +7,6 @@ import {
   subscribe,
 } from "../api";
 import {
-  Icon,
   PageHead,
   SectionShell,
   Field,
@@ -141,7 +140,7 @@ export default function Control({
 
   const gpuField = (
     <Field
-      icon={Icon.Cube} label="Графическое ускорение"
+      icon="circuitry" label="Графическое ускорение"
       hint="Для встроенного ИИ. «Авто» — если видеокарта есть"
     >
       <div className="seg" role="radiogroup" aria-label="Графическое ускорение">
@@ -184,7 +183,7 @@ export default function Control({
           <div className="card-title">Запись</div>
         </div>
 
-        <Field icon={Icon.Mic} label="Микрофон" hint="Устройство для записи речи">
+        <Field icon="microphone" label="Микрофон" hint="Устройство для записи речи">
           <Select
             value={settings.input_device}
             onChange={(v) => update({ input_device: v })}
@@ -193,7 +192,7 @@ export default function Control({
         </Field>
 
         <Field
-          icon={Icon.Keyboard} label="Горячая клавиша диктовки"
+          icon="keyboard" label="Горячая клавиша диктовки"
           hint={HOTKEY_FIELD_HINT}
         >
           <HotkeyCapture
@@ -205,7 +204,7 @@ export default function Control({
         </Field>
 
         <Field
-          icon={Icon.Wand} label="Улучшить выделенное"
+          icon="magic-wand" label="Улучшить выделенное"
           hint="Исправить выделенный текст по нажатию клавиши."
         >
           <HotkeyCapture
@@ -217,7 +216,7 @@ export default function Control({
         </Field>
 
         <Field
-          icon={Icon.Sliders} label="Режим"
+          icon="toggle-right" label="Режим"
           hint="Удерживайте клавишу или нажимайте для запуска и остановки."
         >
           <div className="seg" role="radiogroup" aria-label="Режим диктовки">
@@ -243,7 +242,7 @@ export default function Control({
         </Field>
 
         <Field
-          icon={Icon.Clock} label="Двойное нажатие"
+          icon="hand-tap" label="Двойное нажатие"
           hint="Два быстрых нажатия включают запись, держать клавишу не нужно"
         >
           <Switch
@@ -265,7 +264,7 @@ export default function Control({
         </div>
 
         <Field
-          icon={Icon.Theme} label="Тема"
+          icon="circle-half-tilt" label="Тема"
           hint="«Системная» следует за оформлением операционной системы. Применяется мгновенно и сохраняется автоматически."
         >
           {/* radiogroup: один выбор из трёх; активный сегмент — инверсия. */}
@@ -289,7 +288,7 @@ export default function Control({
         </Field>
 
         <Field
-          icon={Icon.Capsule} label="Размер капсулы"
+          icon="frame-corners" label="Размер капсулы"
           hint="От 75 до 150 %. Размер меняется сразу."
         >
           <SettingSlider label="Размер капсулы" min={OVERLAY_SCALE_MIN * 100}
@@ -304,7 +303,7 @@ export default function Control({
           <div className="card-title">Приложение</div>
         </div>
 
-        <Field icon={Icon.Speaker} label="Звуки" hint="Сигнал при старте и завершении записи">
+        <Field icon="speaker-high" label="Звуки" hint="Сигнал при старте и завершении записи">
           <Switch
             checked={settings.play_sounds}
             onChange={(v) => update({ play_sounds: v })}
@@ -312,7 +311,7 @@ export default function Control({
         </Field>
 
         <Field
-          icon={Icon.Wave} label="Приглушать звук во время диктовки"
+          icon="speaker-low" label="Приглушать звук во время диктовки"
           hint="Возвращать системную громкость после остановки или Esc"
         >
           <Switch
@@ -321,7 +320,7 @@ export default function Control({
           />
         </Field>
 
-        <Field icon={Icon.Home} label="Запускать при входе" hint="Автоматически открывать VoxFlow вместе с системой">
+        <Field icon="power" label="Запускать при входе" hint="Автоматически открывать VoxFlow вместе с системой">
           <Switch
             checked={settings.autostart}
             onChange={(v) => update({ autostart: v })}
@@ -329,7 +328,7 @@ export default function Control({
         </Field>
 
         <Field
-          icon={Icon.Refresh} label="Автообновления"
+          icon="arrows-clockwise" label="Автообновления"
           hint="Проверять новые версии в GitHub Releases при запуске"
         >
           <Switch
@@ -338,7 +337,7 @@ export default function Control({
           />
         </Field>
 
-        <Field icon={Icon.Cube} label="Версия" hint={updateStatus || "GitHub Releases"}>
+        <Field icon="info" label="Версия" hint={updateStatus || "GitHub Releases"}>
           <div className="row-flex">
             <button
               className="btn btn-sm"

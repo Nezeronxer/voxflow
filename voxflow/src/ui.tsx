@@ -7,6 +7,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
+import { settingsIcons } from "./assets/settings-icons";
 import { setHotkeyCaptureActive } from "./api";
 import { createSerializedCaptureSetter } from "./hotkeyCapture";
 
@@ -98,20 +99,20 @@ export function Switch({
 
 /* ---------- Labelled settings row ---------- */
 export function Field({
-  icon: RowIcon,
+  icon,
   label,
   hint,
   children,
 }: {
   label: string;
-  icon?: (props: IconProps) => ReactNode;
+  icon?: keyof typeof settingsIcons;
   hint?: string;
   children: ReactNode;
 }) {
   return (
     <div className="field">
-      <div className={RowIcon ? "field-heading" : undefined}>
-        {RowIcon && <span aria-hidden="true"><RowIcon className="ico" /></span>}
+      <div className={icon ? "field-heading" : undefined}>
+        {icon && <svg aria-hidden="true" className="ico" viewBox="0 0 256 256" fill="currentColor">{settingsIcons[icon]}</svg>}
         <div>
         <div className="field-label">{label}</div>
         {hint && <div className="field-hint">{hint}</div>}
@@ -122,7 +123,7 @@ export function Field({
   );
 }
 
-export function SettingSlider({label, min, max, step = 1, value, formatted, onChange, reset}: {
+export function SettingSlider({label, min, max, step = 1, value, formatted, onChange, reset, logarithmic}: {
   label: string;
   min: number;
   max: number;
@@ -131,14 +132,33 @@ export function SettingSlider({label, min, max, step = 1, value, formatted, onCh
   formatted: string;
   onChange: (value: number) => void;
   reset?: number;
+  logarithmic?: boolean;
 }) {
-  const percent = 100 * (value - min) / (max - min);
+  // От минуты до суток. Короткие интервалы занимают большую часть шкалы.
+  const fraction = logarithmic ? Math.log(value / min) / Math.log(max / min) : (value - min) / (max - min);
   return (
     <div className="setting-slider">
-      <input type="range" min={min} max={max} step={step} value={value}
-        style={{backgroundSize: `${percent}% 6px, 100% 6px`}}
-        aria-label={label} aria-valuetext={formatted}
-        onChange={(event) => onChange(event.currentTarget.valueAsNumber)} />
+      <div className="slider-track">
+        <input type="range" min={logarithmic ? 0 : min} max={logarithmic ? 1 : max}
+          step={logarithmic ? "any" : step} value={logarithmic ? fraction : value}
+          style={{backgroundSize: `${fraction * 100}% 4px, 100% 4px`}}
+          aria-label={label} aria-valuetext={formatted}
+          onKeyDown={(event) => {
+            if (!logarithmic) return;
+            const delta = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];
+            if (delta) {
+              event.preventDefault();
+              onChange(Math.max(min, Math.min(max, value + delta)));
+            }
+          }}
+          onChange={(event) => {
+            const n = event.currentTarget.valueAsNumber;
+            onChange(logarithmic ? Math.round(min * (max / min) ** n) : n);
+          }} />
+        {logarithmic && <div className="time-marks" aria-hidden="true">
+          <span>1 мин</span><span>10 мин</span><span>1 ч</span><span>24 ч</span>
+        </div>}
+      </div>
       {reset === undefined ? <output>{formatted}</output> :
         <button type="button" className="scale-value" disabled={value === reset}
           title={`Вернуть ${reset} %`} aria-label={`Вернуть размер капсулы ${reset} %`}
@@ -539,18 +559,6 @@ export function SectionShell({
 type IconProps = { className?: string };
 
 export const Icon = {
-  Keyboard: (p: IconProps) => (
-    <svg className={p.className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="2" y="5" width="20" height="14" rx="3" /><path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8" /></svg>
-  ),
-  Theme: (p: IconProps) => (
-    <svg className={p.className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" /></svg>
-  ),
-  Speaker: (p: IconProps) => (
-    <svg className={p.className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 6q6 6 0 12" /></svg>
-  ),
-  Capsule: (p: IconProps) => (
-    <svg className={p.className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="1.5" y="6" width="21" height="12" rx="6" /><path d="M9 11v2m3-4v6m3-4v2" /></svg>
-  ),
   Home: (p: IconProps) => (
     <svg className={p.className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9.5 12 3l9 6.5" /><path d="M5 10v10h14V10" /></svg>
   ),

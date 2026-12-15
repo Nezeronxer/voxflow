@@ -153,6 +153,10 @@ Settings button opens the release page: install the new package with `apt`,
 - Explicit English: Parakeet TDT v3 when installed.
 - Auto uses GigaAM v3 and Parakeet for English.
 - The optional final recognizer uses transcribe.cpp 0.6.0 (requires CMake and a C++ compiler).
+  Windows and Linux x64 load the matching ggml CPU module at runtime. On Linux keep
+  the ASR libraries in resources/asr-linux beside the executable during development.
+  A packaged Linux install uses /usr/lib/VoxFlow/resources/asr-linux. On Windows the
+  transcribe and ggml DLLs ship beside voxflow.exe. macOS ARM64 links statically.
   The fast models still prepare the local preview. Downloadable GGUF entries are pinned
   to the [Handy catalog](https://github.com/cjpais/Handy/blob/main/src-tauri/src/catalog/catalog.json)
   and GGML weights to [whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp).

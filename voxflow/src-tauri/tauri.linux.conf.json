@@ -13,7 +13,8 @@
       "icons/icon.png"
     ],
     "resources": [
-      "resources/vad/*"
+      "resources/vad/*",
+      "resources/asr-linux/*"
     ],
     "linux": {
       "deb": {
