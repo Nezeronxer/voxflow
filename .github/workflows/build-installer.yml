@@ -13,7 +13,8 @@ concurrency:
 
 env:
   # Бинарники должны запускаться и на процессорах без набора инструкций раннера.
-  TRANSCRIBE_CMAKE_ARGS: "-DTRANSCRIBE_X86_CONSERVATIVE=ON"
+  # Fresh checkout: parallel MSBuild targets must not rewrite ggml's shared generate.stamp.
+  TRANSCRIBE_CMAKE_ARGS: "-DTRANSCRIBE_X86_CONSERVATIVE=ON -DCMAKE_SUPPRESS_REGENERATION=ON"
 
 jobs:
   build-installer:
