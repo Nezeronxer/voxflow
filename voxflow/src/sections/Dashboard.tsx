@@ -1,82 +1,22 @@
 import { egressState } from "../privacyState";
-import catalog from "../asr-catalog.json";
 import { useEffect, useRef, useState } from "react";
 import {
-  getSecretStatus,
-  listModels,
   getHistory,
-  getStats,
   isRecording,
-  localLlmState,
   subscribe,
   toggleDictation,
 } from "../api";
 import PermissionsCard from "../components/PermissionsCard";
-import { Icon, prettyHotkey } from "../ui";
+import { Glyph, Icon, prettyHotkey } from "../ui";
 import type {
-  SecretStatus,
-  ModelInfo,
   HistoryItem,
-  LocalLlmState,
   OverlayStatus,
   Settings,
-  Stats,
   TranscriptEvent,
 } from "../types";
-import type { SettingsPageId } from "./SettingsHub";
-import type { TabId } from "../App";
 
 type StatusPayload = OverlayStatus | { status?: OverlayStatus };
 type LevelPayload = { rms?: number; seq?: number };
-
-const EMPTY_STATS: Stats = {
-  today_words: 0,
-  total_words: 0,
-  total_sessions: 0,
-  streak_days: 0,
-  apps_count: 0,
-};
-
-function languageLabel(language: string): string {
-  if (language === "ru") return "Русский";
-  if (language === "en") return "Английский";
-  return "Авто · RU/EN";
-}
-
-function modelLabel(settings: Settings, models: ModelInfo[], keys: SecretStatus | null): string {
-  if (settings.stt_provider === "deepgram" && !keys?.deepgram_key) return "Deepgram · нужен ключ";
-  if (settings.stt_provider === "openai_compat" && !keys?.oai_stt_key) return "Нужен ключ распознавания";
-  if (settings.stt_provider === "deepgram") return settings.deepgram_model || "Deepgram";
-  if (settings.stt_provider === "openai_compat") {
-    return settings.oai_stt_model || "Облачное STT";
-  }
-  if (settings.cloud_asr && settings.ai_backend === "gemini") return settings.ai_model || "Google Gemini";
-  const chosen = catalog.find((m) => m.name === settings.local_asr_model);
-  const installed = (name: string) => models.some((m) => m.name === name && m.installed);
-  if (chosen) return installed(chosen.name) ? chosen.label : chosen.label + " · не скачана";
-  const ru = installed("gigaam-v3-fp32") ? "GigaAM v3 FP32" : installed("gigaam-v3") ? "GigaAM v3" : "";
-  const en = installed("parakeet-v3") ? "Parakeet v3" : "";
-  if (settings.language === "en") return en || "Скачать Parakeet";
-  if (settings.language === "ru") return ru || "Скачать GigaAM";
-  return [ru, en].filter(Boolean).join(" + ") || "Выбрать модель";
-}
-
-function aiLabel(settings: Settings, llm: LocalLlmState | null): string {
-  switch (settings.ai_backend) {
-    case "builtin": {
-      const model = llm?.models.find((m) => m.id === settings.builtin_llm_model);
-      return model?.installed ? model.label : "Модель не скачана";
-    }
-    case "ollama":
-      return `Ollama · ${settings.ollama_model || "модель не выбрана"}`;
-    case "gemini":
-      return settings.ai_model || "Google Gemini";
-    case "openai_compat":
-      return settings.rewrite_model || "Свой ключ";
-    default:
-      return "Локальные правила";
-  }
-}
 
 function fmtTime(ts: string): string {
   const d = new Date(ts.replace(" ", "T"));
@@ -127,21 +67,9 @@ function Wave({level}: {level: number}) {
   );
 }
 
-export default function Dashboard({
-  settings,
-  onOpenSettings,
-  onOpenTab,
-}: {
-  settings: Settings;
-  onOpenSettings: (page: SettingsPageId) => void;
-  onOpenTab: (tab: TabId) => void;
-}) {
-  const [stats, setStats] = useState<Stats>(EMPTY_STATS);
+export default function Dashboard({settings}: {settings: Settings}) {
   const [status, setStatus] = useState<OverlayStatus>("idle");
   const [history, setHistory] = useState<HistoryItem[]>([]);
-  const [llm, setLlm] = useState<LocalLlmState | null>(null);
-  const [models, setModels] = useState<ModelInfo[]>([]);
-  const [keys, setKeys] = useState<SecretStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState<HistoryItem | null>(null);
   const [level, setLevel] = useState(0);
@@ -152,21 +80,15 @@ export default function Dashboard({
 
   useEffect(() => {
     let alive = true;
-    Promise.all([getStats(), getHistory(2), listModels(), isRecording(), localLlmState(), getSecretStatus()]).then(
-      ([nextStats, nextHistory, installed, recording, llmState, secrets]) => {
-        if (!alive) return;
-        setStats(nextStats);
-        setHistory(nextHistory);
-        setModels(installed);
-        setKeys(secrets);
-        setLlm(llmState);
-        if (recording) setStatus("recording");
-      },
-    ).catch(() => undefined);
+    let statusChanged = false;
+    void getHistory(2).then((items) => {
+      if (alive && lastSeqRef.current === -1) setHistory(items);
+    });
+    void isRecording().then((active) => {
+      if (alive && active && !statusChanged) setStatus("recording");
+    });
 
     const offs = [
-      subscribe("model:done", () => { void listModels().then(setModels); }),
-      subscribe<SecretStatus>("secret_status", (event) => setKeys(event.payload)),
       subscribe<TranscriptEvent>("transcript", (event) => {
         const transcript = event.payload;
         const seq = transcript?.seq;
@@ -182,13 +104,13 @@ export default function Dashboard({
             words: transcript.words ?? transcript.text.trim().split(/\s+/u).length,
           };
           setHistory((previous) => [item, ...previous].slice(0, 2));
-          void getStats().then(setStats);
         }
       }),
       subscribe<StatusPayload>("status", (event) => {
         const payload = event.payload;
         const value = typeof payload === "string" ? payload : payload?.status;
         if (value === "idle" || value === "recording" || value === "transcribing") {
+          statusChanged = true;
           setStatus(value);
           setBusy(false);
           if (value !== "recording") setLevel(0);
@@ -232,68 +154,36 @@ export default function Dashboard({
   const privacy = egressState(settings);
   const recording = status === "recording";
   const transcribing = status === "transcribing";
-  const processing = settings.verbatim ? "Дословно" : aiLabel(settings, llm);
-  const rules = [
-    settings.auto_punct && "Пунктуация", settings.remove_fillers && "Без слов-паразитов", "Словарь",
-  ].filter(Boolean).join(" · ");
-  const processingNote = settings.verbatim ? "Без обработки ИИ"
-    : settings.ai_backend === "off" ? rules
-    : settings.ai_backend === "gemini" && !keys?.ai_api_key ? "Нужен ключ Gemini"
-    : privacy.textServices.join(", ") || "На устройстве";
 
   return (
     <div className="hub">
       <PermissionsCard />
-      <header className="hub-head">
-        <h1>Главная</h1>
-        <span>{stats.today_words.toLocaleString("ru-RU")} слов сегодня</span>
-      </header>
-      <div className="home-columns">
-        <div>
-          <section className={`recorder ${status}`} aria-live="polite">
-            <h2>{recording ? "Слушаю…" : transcribing ? "Обрабатываю…" : "Диктовка"}</h2>
-            <div className="record-action">
-              <Wave level={level} />
-              <button className="voice-orb" type="button" data-testid="dictation-orb"
-                aria-label={recording ? "Остановить диктовку" : "Начать диктовку"}
-                aria-pressed={recording} disabled={busy || transcribing} onClick={onToggle}>
-                {recording ? <span /> : transcribing ? <Icon.Refresh /> : <Icon.Mic />}
-              </button>
-            </div>
-            <p>{transcribing ? "Готовлю текст для вставки" : <>
-              {settings.mode === "toggle" ? "Нажмите" : recording ? "Отпустите" : "Удерживайте"}{" "}
-              <kbd>{prettyHotkey(settings.hotkey)}</kbd>
-            </>}</p>
-          </section>
-          {history.length > 0 && <section className="recent">
-            <h2>Последние диктовки</h2>
-            {history.map((item, index) => (
-              <button key={item.ts + index} type="button" title="Скопировать" onClick={() => void onCopy(item)}>
-                <time>{copied === item ? "Готово" : fmtTime(item.ts)}</time>
-                <span>{item.text}</span>
-              </button>
-            ))}
-          </section>}
+      {!privacy.local && <p className="sub">{privacy.summary}</p>}
+      <section className={`recorder ${status}`} aria-live="polite">
+        <h1>{recording ? "Слушаю…" : transcribing ? "Обрабатываю…" : "Нажмите на микрофон"}</h1>
+        <div className="record-action">
+          <Wave level={level} />
+          <button className="voice-orb" type="button" data-testid="dictation-orb"
+            aria-label={recording ? "Остановить диктовку" : "Начать диктовку"}
+            aria-pressed={recording} disabled={busy || transcribing} onClick={onToggle}>
+            {recording ? <span /> : transcribing ? <Icon.Refresh /> : <Icon.Mic />}
+          </button>
         </div>
-
-        <aside className="quick-rail" aria-label="Быстрые настройки">
-          <h2>Модель постобработки</h2>
-          <button type="button" onClick={() => onOpenSettings("text")}>
-            <span><strong>{processing}</strong><small>{processingNote}</small></span>
-            <b aria-hidden="true">›</b>
+        <p>{transcribing ? "Готовлю текст для вставки" : <>
+          {recording ? (settings.mode === "toggle" ? "Для остановки нажмите" : "Отпустите") : settings.mode === "toggle" ? "Или нажмите" : "Или удерживайте"}{" "}
+          <kbd>{prettyHotkey(settings.hotkey)}</kbd>
+        </>}</p>
+      </section>
+      {history.length > 0 && <section className="recent">
+        <h2>Последние диктовки</h2>
+        {history.map((item, index) => (
+          <button key={item.ts + index} type="button" title={copied === item ? "Скопировано" : "Скопировать"} onClick={() => void onCopy(item)}>
+            <time>{fmtTime(item.ts)}</time>
+            <span>{item.text}</span>
+            <Glyph icon={copied === item ? "check" : "copy"} />
           </button>
-          <h2>Быстрые настройки</h2>
-          <button type="button" onClick={() => onOpenTab("asr")}>
-            <span>Распознавание речи<strong>{modelLabel(settings, models, keys)}</strong>
-              <small>{languageLabel(settings.language)} · {privacy.audioServices.join(", ") || "На устройстве"}</small></span>
-            <b aria-hidden="true">›</b>
-          </button>
-          <button type="button" onClick={() => onOpenSettings("app")}>
-            <span>Микрофон и клавиши<small>{settings.input_device || "Системный микрофон"}</small></span>
-            <b aria-hidden="true">›</b>
-          </button>
-        </aside>
-      </div>
+        ))}
+      </section>}
     </div>
   );
 }

@@ -414,7 +414,7 @@ export default function App() {
           <Suspense fallback={<RouteFallback />}>
             <div className="tab-fade">
               {tab === "dashboard" && (
-                <Dashboard settings={settings} onOpenSettings={openSettings} onOpenTab={setTab} />
+                <Dashboard settings={settings} />
               )}
               {tab === "asr" && <Models settings={settings} update={update} />}
               {tab === "history" && <History />}
