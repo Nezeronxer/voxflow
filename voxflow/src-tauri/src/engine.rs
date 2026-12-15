@@ -436,6 +436,20 @@ fn detect_current_context() -> crate::app_context::AppContext {
     )
 }
 
+// Query the compositor only at dictation boundaries, never on the idle watcher's timer.
+fn dictation_context() -> crate::app_context::AppContext {
+    let context = detect_current_context();
+    #[cfg(target_os = "linux")]
+    if let Some(window) = crate::linux_env::hyprland_window() {
+        return crate::app_context::AppContext {
+            window_id: window.id,
+            exe: window.class,
+            ..context
+        };
+    }
+    context
+}
+
 fn resolve_start_target_from_context(
     ctx: &EngineCtx,
     detected_context: &crate::app_context::AppContext,
@@ -601,7 +615,7 @@ fn current_or_restored_target(
     target_fp: &mut TargetFingerprint,
     stage: &str,
 ) -> Option<crate::app_context::AppContext> {
-    let mut cur = detect_current_context();
+    let mut cur = dictation_context();
     let mut cur_fp = cur.target_fingerprint();
     if target_fp.matches(&cur) {
         remember_external_target(ctx, target_fp);
@@ -625,7 +639,7 @@ fn current_or_restored_target(
         let deadline = Instant::now() + Duration::from_millis(650);
         loop {
             std::thread::sleep(Duration::from_millis(25));
-            cur = detect_current_context();
+            cur = dictation_context();
             cur_fp = cur.target_fingerprint();
             if target_fp.matches(&cur) {
                 dbg_log(&format!(
@@ -1545,7 +1559,7 @@ fn start_capture_into(capture: &mut Option<Capture>, ctx: &EngineCtx, latched: b
             // doing it before opening CoreAudio clipped the beginning of short
             // utterances. It still happens before every status/overlay event,
             // which preserves the original anti-focus-steal guarantee.
-            let detected_context = detect_current_context();
+            let detected_context = dictation_context();
             let mut target_fp = resolve_start_target_from_context(ctx, &detected_context);
             // The microphone is already recording. If the previous detached
             // final left a physical partial in this same field, remove exactly
@@ -1558,7 +1572,7 @@ fn start_capture_into(capture: &mut Option<Capture>, ctx: &EngineCtx, latched: b
                 start_gen,
                 &detected_context,
             ) {
-                let refreshed_context = detect_current_context();
+                let refreshed_context = dictation_context();
                 target_fp = resolve_start_target_from_context(ctx, &refreshed_context);
             }
             dbg_log(&format!("start: target {}", target_fp.describe()));
@@ -4551,7 +4565,9 @@ fn process_utterance(
         _ => {
             // never-режим или петли не было — поведение как раньше (вставка целиком).
             // Ошибку пробрасываем ПОСЛЕ уборки временного WAV (иначе утечка в tmp).
-            if let Err(e) = inject::inject_keep_clipboard(&text, &s.paste_method) {
+            if let Err(e) =
+                inject::inject_reviewed(&text, &s.paste_method, &final_target_actx.window_id)
+            {
                 dbg_log(&format!("финал: ошибка вставки: {e:#}"));
                 drop(inject_guard);
                 let _ = std::fs::remove_file(&wav);

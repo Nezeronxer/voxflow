@@ -142,9 +142,12 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
   const tokensRef = useRef<string[]>([]);
   const [review, setReview] = useState<{ id: number; retry: boolean } | null>(null);
   const lastReview = useRef(0);
+  const blockTapUntil = useRef(0);
   const [deciding, setDeciding] = useState(false);
   const decide = async (accept: boolean) => {
-    if (!review || deciding) return;
+    if (!review || deciding || (accept && performance.now() < blockTapUntil.current)) return;
+    // The next click of a double-click can land on the receipt or a very fast retry.
+    blockTapUntil.current = performance.now() + 550;
     const { id } = review;
     setDeciding(true);
     try {
@@ -469,6 +472,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
         // Повторный status=recording внутри одной диктовки не имеет права стирать
         // уже показанный partial. Полный сброс делаем только на реальном входе.
         if (newSession || prev !== "recording") {
+          blockTapUntil.current = 0;
           endFinalHold();
           // A previous error can outlive a whole short retry and hide its words.
           if (noticeTimer.current) clearTimeout(noticeTimer.current);
@@ -772,7 +776,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
     });
   };
   const onPillPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || (e.target as Element).closest("button, .aq-review .aq-text")) return;
+    if (e.button !== 0 || performance.now() < blockTapUntil.current || (e.target as Element).closest("button, .aq-review .aq-text")) return;
     if (!pointInPillHit(e.clientX, e.clientY)) return;
     const fromPill = !!pillRef.current?.contains(e.target as Node);
     const pixelRatio = window.devicePixelRatio || 1;
@@ -955,7 +959,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
               {review && (
                 <div className="aq-review-actions" key={review.id} onPointerDown={(e) => e.stopPropagation()}>
                   <button type="button" disabled={deciding} onClick={() => void decide(false)}>Отмена</button>
-                  <button type="button" className="aq-accept" disabled={deciding} onClick={(e) => { if (e.detail <= 1) void decide(true); }}>
+                  <button type="button" className="aq-accept" disabled={deciding} onClick={() => void decide(true)}>
                     {review.retry ? "Повторить" : "Вставить"}
                   </button>
                 </div>

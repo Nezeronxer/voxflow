@@ -72,7 +72,12 @@ pub fn set_hit(ov: &tauri::WebviewWindow, rect: (f64, f64, f64, f64)) -> bool {
     };
     let region = hit_region(rect);
     win.input_shape_combine_region(Some(&region));
-    win.is_layer_window()
+    let layered = win.is_layer_window();
+    if layered {
+        // Wayland applies the new input region on the next surface commit, even for static text.
+        win.queue_draw_area(0, 0, 1, 1);
+    }
+    layered
 }
 
 #[cfg(target_os = "linux")]

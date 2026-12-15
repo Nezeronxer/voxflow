@@ -11,17 +11,17 @@ const compiled = ts.transpileModule(source.slice(start, end), {
   compilerOptions: { target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
-function nativeHandlers(review = null) {
+function nativeHandlers(review = null, until = 0) {
   const calls = [];
   const pointerRef = { current: null };
   const forbidden = () => { throw new Error("native drag used global cursor/window IPC"); };
   const factory = new Function(
-    "review", "nativeDragRef", "pointerRef", "pillRef", "pointInPillHit", "window",
+    "review", "blockTapUntil", "nativeDragRef", "pointerRef", "pillRef", "pointInPillHit", "window",
     "cursorPosition", "scheduleManualDrag", "applyManualDrag", "invoke", "layerPositionRef", "moveLayerPill", "saveLayerPosition", "clampLayerToViewport",
     `${compiled}\nreturn { onPillPointerDown, onPillPointerMove, onPillPointerUp, onPillPointerCancel };`,
   );
   const handlers = factory(
-    review, { current: true }, pointerRef, { current: { contains: () => true, getBoundingClientRect: () => ({left:100,right:140,top:40,bottom:50}) } }, () => true,
+    review, { current: until }, { current: true }, pointerRef, { current: { contains: () => true, getBoundingClientRect: () => ({left:100,right:140,top:40,bottom:50}) } }, () => true,
     { devicePixelRatio: 2 }, forbidden, forbidden, forbidden,
     async (command) => { calls.push(command); },
     { current: { x: 0, y: -156 } }, () => { calls.push("local-move"); }, () => { calls.push("local-save"); }, () => {},
@@ -98,5 +98,12 @@ test("review actions and taps on the text never toggle dictation", async () => {
   handlers.onPillPointerDown(event(120, 45));
   handlers.onPillPointerUp(event(120, 45));
   await Promise.resolve();
+  assert.deepEqual(calls, []);
+});
+
+test("a second click on the insertion receipt cannot start a recording", () => {
+  const { handlers, calls, event } = nativeHandlers(null, performance.now() + 550);
+  handlers.onPillPointerDown(event(120, 45));
+  handlers.onPillPointerUp(event(120, 45));
   assert.deepEqual(calls, []);
 });

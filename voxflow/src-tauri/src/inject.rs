@@ -115,6 +115,7 @@ enum Cmd {
         text: String,
         method: String,
         keep_clipboard: bool,
+        hyprland_target: Option<String>,
     },
     /// Инкрементальное сведение prev → next клавишами (Backspace + допечатка).
     Incr { prev: String, next: String },
@@ -305,6 +306,7 @@ fn run_real(enigo: &mut Option<Enigo>, cmd: &Cmd) -> (Result<CmdResult>, Option<
             text,
             method,
             keep_clipboard,
+            hyprland_target,
         } => match method.as_str() {
             "type" => {
                 if *keep_clipboard {
@@ -318,12 +320,20 @@ fn run_real(enigo: &mut Option<Enigo>, cmd: &Cmd) -> (Result<CmdResult>, Option<
             }
             _ => {
                 let mut restore = None;
-                match paste_text(enigo, text, &mut restore, !keep_clipboard) {
+                match paste_text(
+                    enigo,
+                    text,
+                    &mut restore,
+                    !keep_clipboard,
+                    hyprland_target.as_deref(),
+                ) {
                     Ok(()) => (Ok(CmdResult::Done), restore),
                     // paste не сработал, а текст содержит переводы строк —
                     // печать ЗАПРЕЩЕНА: посимвольные Enter'ы в активном окне
                     // опасны (отправка сообщения/промпта в чате вроде Codex).
                     // Лучше честный Err, чем нажатый Enter.
+                    // Never fall back to typing into an unverified window.
+                    Err(e) if hyprland_target.is_some() => (Err(e), restore),
                     Err(e) if has_line_break(text) => {
                         log::warn!("paste failed ({e}); multiline — fallback-печать запрещена");
                         (Err(e), restore)
@@ -442,6 +452,7 @@ pub fn inject(text: &str, method: &str) -> Result<()> {
         text: text.to_string(),
         method: method.to_string(),
         keep_clipboard: false,
+        hyprland_target: None,
     }))
 }
 
@@ -451,6 +462,10 @@ pub fn inject(text: &str, method: &str) -> Result<()> {
 /// Ctrl+V или прочитало буфер слишком поздно, пользователь всё равно может
 /// вручную нажать Ctrl+V и получить последний надиктованный текст.
 pub fn inject_keep_clipboard(text: &str, method: &str) -> Result<()> {
+    inject_reviewed(text, method, "")
+}
+
+pub fn inject_reviewed(text: &str, method: &str, window_id: &str) -> Result<()> {
     if text.is_empty() {
         return Ok(());
     }
@@ -459,6 +474,9 @@ pub fn inject_keep_clipboard(text: &str, method: &str) -> Result<()> {
         text: text.to_string(),
         method: method.to_string(),
         keep_clipboard: true,
+        hyprland_target: window_id
+            .starts_with("hyprland:")
+            .then(|| window_id.to_owned()),
     }))
 }
 
@@ -743,6 +761,7 @@ fn paste_text(
     text: &str,
     restore_out: &mut Option<DeferredRestore>,
     restore_previous: bool,
+    _hyprland_target: Option<&str>,
 ) -> Result<()> {
     #[cfg(target_os = "macos")]
     let _ = enigo_slot;
@@ -803,7 +822,11 @@ fn paste_text(
         #[cfg(not(windows))]
         let vkey = Key::Unicode('v');
 
-        // Wayland: клавиши шлют wtype/ydotool (терминал там не определить -> Ctrl+V).
+        // При наличии адреса отправляем сочетание только в проверенное окно.
+        #[cfg(target_os = "linux")]
+        if let Some(expected) = _hyprland_target {
+            return crate::linux_env::paste_hyprland(expected);
+        }
         if let Some(result) = wayland_chord('v') {
             result?;
         } else {
@@ -964,6 +987,7 @@ mod tests {
                             text: text.clone(),
                             method: "clipboard".into(),
                             keep_clipboard: false,
+                            hyprland_target: None,
                         });
                         expected.lock().push(text);
                         rx

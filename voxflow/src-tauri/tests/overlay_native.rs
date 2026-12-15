@@ -352,6 +352,8 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
             );
             if !accept || retry {
                 check(app, &results, "", false)?;
+                // The following decision is a separate gesture, outside the double-click window.
+                thread::sleep(Duration::from_millis(600));
             }
         }
         let elapsed = start.elapsed().as_millis();

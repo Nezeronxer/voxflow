@@ -1,8 +1,7 @@
 //! Linux: определение сессии (X11 / Wayland), внешние утилиты для вставки текста
 //! и подсказки по пакетам дистрибутива.
 //!
-//! Модуль не использует ничего, кроме std, поэтому собирается и на других ОС
-//! (только ради тестов и проверки типов); в рабочем коде зовётся под Linux.
+//! На других ОС модуль собирается для тестов парсеров.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 use anyhow::{anyhow, Result};
@@ -332,8 +331,8 @@ pub struct ActiveWindow {
     pub title: String,
 }
 
-fn xprop(args: &[&str]) -> Option<String> {
-    let out = Command::new("xprop")
+fn window_command(bin: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new(bin)
         .args(args)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -373,6 +372,63 @@ fn parse_window_props(text: &str) -> (String, String) {
     (class, title)
 }
 
+fn parse_hyprland_window(json: &str) -> Option<ActiveWindow> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let address = v["address"].as_str()?.strip_prefix("0x")?;
+    let address = u64::from_str_radix(address, 16).ok()?;
+    let pid = v["pid"].as_u64()?;
+    if address == 0 || pid == 0 {
+        return None;
+    }
+    Some(ActiveWindow {
+        id: format!("hyprland:{pid}:0x{address:x}"),
+        class: v["class"].as_str()?.to_ascii_lowercase(),
+        title: String::new(),
+    })
+}
+
+pub fn hyprland_window() -> Option<ActiveWindow> {
+    if session() != Session::Wayland || std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() {
+        return None;
+    }
+    // An unavailable focus on Hyprland must not match another failed query.
+    Some(
+        window_command("hyprctl", &["-j", "activewindow"])
+            .as_deref()
+            .and_then(parse_hyprland_window)
+            .unwrap_or_default(),
+    )
+}
+
+fn paste_dispatch(window: &ActiveWindow, expected: &str) -> Option<String> {
+    if window.id != expected || expected.is_empty() {
+        return None;
+    }
+    let (_, address) = window.id.rsplit_once(':')?;
+    let address = u64::from_str_radix(address.strip_prefix("0x")?, 16).ok()?;
+    let mods = if is_terminal_class(&window.class) || window.class == "canvastty" {
+        "CTRL SHIFT"
+    } else {
+        "CTRL"
+    };
+    // Keycode 55 is the physical V. A temporary wtype keymap can miss GTK shortcuts.
+    Some(format!(
+        "hl.dsp.send_shortcut({{mods='{mods}',key='code:55',window='address:0x{address:x}'}})"
+    ))
+}
+
+pub fn paste_hyprland(expected: &str) -> Result<()> {
+    let dispatch = hyprland_window()
+        .and_then(|w| paste_dispatch(&w, expected))
+        .ok_or_else(|| anyhow!("Окно сменилось. Текст сохранён в буфере обмена."))?;
+    if window_command("hyprctl", &["dispatch", &dispatch]).is_none_or(|out| out.trim() != "ok") {
+        return Err(anyhow!(
+            "Не удалось вставить текст. Он сохранён в буфере обмена."
+        ));
+    }
+    Ok(())
+}
+
 /// Активное окно X11 через `xprop`. На Wayland и без xprop — `None`.
 pub fn x11_active_window() -> Option<ActiveWindow> {
     if session() != Session::X11 {
@@ -388,8 +444,11 @@ pub fn x11_active_window() -> Option<ActiveWindow> {
         });
         return None;
     }
-    let id = parse_active_window_id(&xprop(&["-root", "_NET_ACTIVE_WINDOW"])?)?;
-    let (class, title) = parse_window_props(&xprop(&["-id", &id, "WM_CLASS", "_NET_WM_NAME"])?);
+    let id = parse_active_window_id(&window_command("xprop", &["-root", "_NET_ACTIVE_WINDOW"])?)?;
+    let (class, title) = parse_window_props(&window_command(
+        "xprop",
+        &["-id", &id, "WM_CLASS", "_NET_WM_NAME"],
+    )?);
     Some(ActiveWindow { id, class, title })
 }
 
@@ -556,6 +615,38 @@ mod tests {
             ydotool_chord_args("46", true),
             ["key", "29:1", "42:1", "46:1", "46:0", "42:0", "29:0"]
         );
+    }
+
+    #[test]
+    fn hyprland_paste_is_bound_to_the_reviewed_window() {
+        use super::*;
+        let editor = parse_hyprland_window(
+            r#"{"pid":18,"address":"0xAB","class":"Editor","title":"private"}"#,
+        )
+        .unwrap();
+        assert!(editor.title.is_empty());
+        assert_eq!(
+            paste_dispatch(&editor, &editor.id).unwrap(),
+            "hl.dsp.send_shortcut({mods='CTRL',key='code:55',window='address:0xab'})"
+        );
+        assert!(paste_dispatch(&editor, "hyprland:18:0xac").is_none());
+        assert!(paste_dispatch(&editor, "hyprland:19:0xab").is_none());
+        let term = ActiveWindow {
+            class: "kitty".into(),
+            ..editor
+        };
+        assert!(paste_dispatch(&term, &term.id)
+            .unwrap()
+            .contains("CTRL SHIFT"));
+        assert!(paste_dispatch(&ActiveWindow::default(), "").is_none());
+        for bad in [
+            "{}",
+            "null",
+            r#"{"pid":1,"class":"app","address":"0x0"}"#,
+            r#"{"pid":1,"class":"app","address":"0xf'"}"#,
+        ] {
+            assert!(parse_hyprland_window(bad).is_none());
+        }
     }
 
     #[test]
