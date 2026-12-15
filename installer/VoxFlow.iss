@@ -78,6 +78,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 ; encryption is enabled in a future release; nocompression avoids useless work
 ; on the already-compressed signed bootstrapper.
 Source: "..\voxflow\src-tauri\resources\windows-prerequisites\MicrosoftEdgeWebview2Setup.exe"; Flags: dontcopy noencryption nocompression
+Source: "assets\document.png"; Flags: dontcopy noencryption
+Source: "assets\transfer.png"; Flags: dontcopy noencryption
+Source: "assets\shortcut.png"; Flags: dontcopy noencryption
 Source: "assets\folder.png"; Flags: dontcopy noencryption
 Source: "assets\progress-grad.bmp"; Flags: dontcopy noencryption
 ; Main executable.
@@ -150,6 +153,7 @@ const
   WebView2ClientKey = 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
 
 var
+  TransferLane, TransferFile: TBitmapImage;
   ProgTrack: TPanel;       { fixed-size dark track            }
   ProgClip:  TPanel;       { grows L->R, clips the gradient   }
   ProgGrad:  TBitmapImage; { full-width cyan to blue bitmap  }
@@ -316,6 +320,35 @@ begin
   end;
 end;
 
+function WizardArt(Host: TWinControl; Name: String; X, Y, W, H: Integer): TBitmapImage;
+begin
+  ExtractTemporaryFile(Name);
+  Result := TBitmapImage.Create(WizardForm);
+  Result.Parent := Host;
+  Result.SetBounds(X, Y, ScaleX(W), ScaleY(H));
+  Result.BackColor := clNone;
+  Result.Stretch := True;
+  Result.PngImage.LoadFromFile(ExpandConstant('{tmp}\') + Name);
+end;
+
+procedure AddIllustrations;
+var
+  X, Y: Integer;
+begin
+  with WizardForm do
+  begin
+    WizardArt(TasksList.Parent, 'shortcut.png', TasksList.Left,
+      TasksList.Top - ScaleY(5), 30, 30);
+    TasksList.Width := TasksList.Width - ScaleX(40);
+    TasksList.Left := TasksList.Left + ScaleX(40);
+
+    X := ProgTrack.Left + (ProgTrack.Width - ScaleX(280)) div 2;
+    Y := ProgTrack.Top + ProgTrack.Height + ScaleY(30);
+    TransferLane := WizardArt(ProgTrack.Parent, 'transfer.png', X, Y, 280, 48);
+    TransferFile := WizardArt(ProgTrack.Parent, 'document.png', X + ScaleX(36), Y, 30, 48);
+  end;
+end;
+
 procedure SizeAction(Button: TNewButton);
 begin
   Button.Top := Button.Top - ScaleY(11);
@@ -325,6 +358,7 @@ end;
 
 procedure InitializeWizard;
 begin
+  if WizardSilent then Exit;
   ExtractTemporaryFile('folder.png');
   with WizardForm.SelectDirBitmapImage do
   begin
@@ -350,6 +384,7 @@ begin
     RunList.Top := FinishedLabel.Top + FinishedLabel.Height + ScaleY(12);
   end;
   BuildProgressBar;
+  if ProgTrack <> nil then AddIllustrations;
 end;
 
 { Drive the custom progress bar during file copy. }
@@ -357,7 +392,11 @@ procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
 begin
   if (ProgTrack <> nil) and (ProgClip <> nil) and (MaxProgress > 0) then
   begin
-    ProgClip.Width := Round(ProgTrack.Width * CurProgress / MaxProgress);
+    ProgClip.Width := MulDiv(ProgTrack.Width, CurProgress, MaxProgress);
+    { AniCraft frames 0..60 move 178 units between the two icons. }
+    if TransferFile <> nil then
+      TransferFile.Left := TransferLane.Left + ScaleX(36) +
+        MulDiv(ScaleX(178), CurProgress, MaxProgress);
     WizardForm.Refresh;
   end;
 end;

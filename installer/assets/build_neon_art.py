@@ -1,5 +1,8 @@
-"""Rebuild the VoxFlow 3.0 wizard artwork. Requires Pillow and fontTools[woff]."""
+"""Rebuild the VoxFlow 3.0 wizard artwork. Uses Pillow, fontTools[woff], AniCraft CLI and Inkscape."""
 from io import BytesIO
+import subprocess
+from tempfile import TemporaryDirectory
+from xml.etree import ElementTree
 from math import pi, sin
 from pathlib import Path
 
@@ -71,9 +74,50 @@ def folder():
     image.save(HERE / "folder.png")
 
 
+def shortcut():
+    icon = Image.new("RGBA", (144, 144))
+    draw = ImageDraw.Draw(icon)
+    draw.rounded_rectangle((9, 12, 134, 110), 14, fill="#163554", outline="#83deff", width=7)
+    draw.line((72, 110, 72, 128), "#80baff", 7)
+    draw.line((46, 129, 99, 129), "#80baff", 7)
+    icon.alpha_composite(mark(82), (32, 21))
+    draw.rounded_rectangle((0, 78, 51, 130), 9, fill="#e3f6ff")
+    draw.line((10, 119, 39, 90), "#155286", 7)
+    draw.line((16, 90, 39, 90, 39, 113), "#155286", 7)
+    icon.save(HERE / "shortcut.png")
+
+
+def transfer():
+    # Export the document once. Inno moves it with the actual copy progress.
+    with TemporaryDirectory() as tmp:
+        svg = Path(tmp) / "file.svg"
+        subprocess.run(["anicraft-cli", "export", str(HERE / "transfer.anicraft"),
+                        "--format", "svg", "--out", str(svg)], check=True)
+        tree = ElementTree.parse(svg)
+        root = tree.getroot()
+        background = root.find("{http://www.w3.org/2000/svg}rect")
+        assert background is not None and background.get("width") == "208"
+        root.remove(background)
+        root.set("viewBox", "0 0 30 48")
+        root.set("width", "30")
+        tree.write(svg)
+        subprocess.run(["inkscape", str(svg), "--export-width=120",
+                        "--export-filename=" + str(HERE / "document.png")], check=True)
+    lane = Image.new("RGBA", (280*SCALE, 48*SCALE))
+    draw = ImageDraw.Draw(lane)
+    for x in range(44, 240, 10):
+        draw.ellipse((x*4-4, 92, x*4+4, 100), fill="#7899b6")
+    draw.rounded_rectangle((2, 32, 140, 165), 22, fill="#234c7b", outline="#87d5ff", width=5)
+    lane.alpha_composite(mark(116), (14, 40))
+    lane.alpha_composite(Image.open(HERE / "folder.png"), (244*SCALE, 6*SCALE))
+    lane.save(HERE / "transfer.png")
+
+
 def main():
     banner()
     folder()
+    shortcut()
+    transfer()
     small = Image.new("RGBA", (220, 220))
     small.alpha_composite(mark(120), (40, 50))
     small.save(HERE / "wizard-small.png")
