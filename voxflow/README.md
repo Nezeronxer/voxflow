@@ -1,4 +1,4 @@
-# VoxFlow 2.0 app
+# VoxFlow 3.0 app
 
 Tauri 2 + React 19 desktop app for macOS ARM64, Windows x64 and Linux x64. Product,
 installation and license details live in the repository-root
@@ -25,7 +25,7 @@ From the repository root:
 cargo fmt --manifest-path voxflow/src-tauri/Cargo.toml --all -- --check
 cargo clippy --locked --manifest-path voxflow/src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --locked --manifest-path voxflow/src-tauri/Cargo.toml --lib
-python3 script/check_versions.py --tag v3.0.0
+python3 script/check_versions.py --tag v3.0.1
 ```
 
 ## Packaging
@@ -35,10 +35,12 @@ so the compiled frontend is embedded and the correct platform config is merged.
 Runtime resources are intentionally ignored in Git and must come from the
 checksum-verified release scripts/workflows.
 
+For local Windows packaging run `installer\build-motion.cmd` before compiling `installer\VoxFlow.iss`. The 32-bit helper runs inside Setup only.
+
 - Tag release orchestrator: `.github/workflows/release.yml`
 - Windows reusable/manual artifact builder: `.github/workflows/build-installer.yml`
 - macOS ARM64 reusable/manual artifact builder: `.github/workflows/release-macos-arm64.yml`
-- Linux x64 reusable/manual artifact builder (deb, rpm, AppImage): `.github/workflows/release-linux.yml`
+- Linux x64 reusable/manual artifact builder (deb, rpm, AppImage, Arch): `.github/workflows/release-linux.yml`
 - Cross-platform PR gate: `.github/workflows/ci.yml`
 
 The platform builders never publish a release independently. The tag

@@ -1,17 +1,20 @@
-# VoxFlow 2.0 — бесплатная диктовка для macOS и Windows
+# VoxFlow 3.0 — диктовка для Windows, macOS и Linux
 
 VoxFlow превращает речь в готовый текст в активном приложении: чате, браузере,
 документе или IDE. Локальное распознавание работает без подписки и API-ключа;
 облачные STT/rewrite-провайдеры подключаются только пользователем в режиме BYOK.
 
-![version](https://img.shields.io/badge/version-2.1.0-0f8b7c)
+![version](https://img.shields.io/badge/version-3.0.1-0f8b7c)
 ![macOS](https://img.shields.io/badge/macOS-ARM64-111827)
 ![Windows](https://img.shields.io/badge/Windows-x64-2563eb)
+![Linux](https://img.shields.io/badge/Linux-x64-116a88)
 ![privacy](https://img.shields.io/badge/privacy-local%20by%20default-16a34a)
 ![license](https://img.shields.io/badge/personal%20use-free-f59e0b)
 
 Официальные бинарники бесплатны для личного использования. Исходный код
 остаётся proprietary и доступен для проверки; условия описаны в [LICENSE](LICENSE).
+
+[Скачать VoxFlow 3.0.1 для своей системы](https://github.com/Nezeronxer/voxflow/releases/tag/v3.0.1)
 
 ## Установка на Mac
 
@@ -39,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/Nezeronxer/voxflow/master/script/in
 
 VoxFlow просит три доступа: микрофон, «Универсальный доступ» (вставка текста) и
 «Мониторинг ввода» (клавиша диктовки). Их выдают один раз, и они остаются после
-обновлений. После обновления до 2.3.2 доступы попросят в последний раз.
+обновлений.
 
 ## Диктовка 3.0
 
@@ -87,10 +90,10 @@ Qwen3-ASR или Whisper Large v3 Turbo. Если на компьютере ма
 
 ## Платформы
 
-| Платформа | Цель релиза 2.0 | Артефакт |
+| Платформа | Требования | Артефакт |
 |---|---|---|
 | macOS Apple Silicon | macOS 11+, ARM64 | `VoxFlow-macOS-<версия>-arm64-signed-unnotarized.dmg` |
-| Windows | Windows 10/11, x64 | `VoxFlow-Setup-2.0.9.exe` |
+| Windows | Windows 10/11, x64 | `VoxFlow-Setup-3.0.1.exe` |
 | Linux | x64, glibc 2.38+ | `VoxFlow-<версия>-linux-x64.AppImage`, `.deb`, `.rpm`, `.pkg.tar.zst` (Arch) |
 
 Windows-установщик работает per-user и не требует отдельной установки VC++
@@ -119,7 +122,7 @@ SHA-256 и запускает `pkexec pacman -U` (система спросит 
 агента polkit (например, голый Hyprland), VoxFlow покажет команду `sudo pacman -U …`
 для терминала. Удалить: `sudo pacman -R voxflow`.
 
-Intel Mac не входит в подтверждённую матрицу 2.0: текущий ONNX Runtime для
+Intel Mac не входит в список поддерживаемых систем: текущий ONNX Runtime для
 GigaAM/Parakeet не предоставляет используемый проектом macOS x86_64 runtime.
 
 ## Как пользоваться
@@ -132,25 +135,17 @@ GigaAM/Parakeet не предоставляет используемый про�
 4. Говорите: Flow Bar показывает запись и обработку, после чего текст попадает
    в активное окно.
 
-Flow Bar можно перетащить за любую точку плашки. Размер меняется в «Настройки →
-Основные → Вид» кнопками, ползунком или сбрасывается к 100%.
+Плашку диктовки можно перетаскивать. Чтобы изменить её размер, откройте
+«Настройки» внизу слева и найдите ползунок «Размер капсулы».
 
-Для русского выберите «Русский» (GigaAM), для английского — «English» (Parakeet).
-«Авто» распознаёт GigaAM, а английскую фразу — Parakeet. Локальный режим не требует
-аккаунта; cloud STT и rewrite остаются опциональными BYOK-функциями.
+## Разделы приложения
 
-## Настройки
-
-- **Основные** — микрофон, клавиши диктовки/улучшения, размер Flow Bar,
-  hold/toggle, включённая по умолчанию защёлка быстрым двойным тапом, языки,
-  автозапуск и auto-mute.
-- **Диктовка** — пунктуация, слова-паразиты, voice commands, форматирование и
-  способ безопасной вставки.
-- **Модели** — движок, язык, каталог локальных моделей, скорость и потоки CPU.
-- **Персонализация** — словарь, сниппеты, исправления и rewrite-профили.
-- **Приложения** — правила для активного приложения и проверка текущего контекста.
-- **Приватность** — локальный/BYOK режим и управление сохранёнными ключами.
-- **Дополнительно** — диагностика и обновления.
+- **Главная** — запись, подсказка с клавишей и две последние диктовки.
+- **Модели распознавания** — выбор языка, загрузка моделей и настройка распознавания.
+- **Модели постобработки** — локальные правила, встроенные нейросети и подключение облачных сервисов.
+- **История** — поиск по тексту, фильтр по приложению и копирование.
+- **Словарь** — замены, исправления и сниппеты.
+- **Настройки** — микрофон, горячие клавиши и внешний вид.
 
 ## Приватность
 
@@ -185,16 +180,14 @@ Rust:
 cargo fmt --manifest-path voxflow/src-tauri/Cargo.toml --all -- --check
 cargo clippy --locked --manifest-path voxflow/src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --locked --manifest-path voxflow/src-tauri/Cargo.toml --lib
-python3 script/check_versions.py --tag v2.0.9
+python3 script/check_versions.py --tag v3.0.1
 ```
 
-`.github/workflows/ci.yml` повторяет проверки на Windows x64 и macOS ARM64.
-Tag-release запускает `.github/workflows/release.yml`: он вызывает Windows-
-сборщик `.github/workflows/build-installer.yml` и macOS ARM64-сборщик
-`.github/workflows/release-macos-arm64.yml`. Отдельные сборщики можно запускать
-вручную для QA-артефактов; GitHub Release они не публикуют. Оркестратор
-публикует общий release только после проверки обоих платформенных
-пакетов и их SHA-256.
+Проверки в `.github/workflows/ci.yml` охватывают Windows x64, macOS ARM64 и Linux x64.
+При ручном запуске CI дополнительно проверяет плашку, распознавание и вставку текста.
+
+При отправке тега `.github/workflows/release.yml` запускает сборку для трёх систем.
+GitHub публикует общий выпуск после проверки всех семи пакетов и их SHA-256.
 
 Некоторые model/audio E2E-тесты намеренно opt-in: им нужны локальные веса,
 приватные голосовые WAV-файлы или сетевой провайдер. Они не заменяются
