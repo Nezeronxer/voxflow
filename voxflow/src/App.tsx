@@ -16,7 +16,8 @@ import {
 } from "./api";
 import catalog from "./asr-catalog.json";
 import { modelLanguage } from "./modelsState";
-import { Icon, Toast, applyTheme, normalizeTheme } from "./ui";
+import SectionIcon from "./components/SectionIcon";
+import { Toast, applyTheme, normalizeTheme } from "./ui";
 import FpsMeter from "./components/FpsMeter";
 import type {
   Settings,
@@ -52,11 +53,11 @@ export type TabId =
   | "settings";
 
 const NAV = [
-  { id: "dashboard", label: "Главная", icon: Icon.Mic },
-  { id: "asr", label: "Модели распознавания", icon: Icon.Wave },
-  { id: "text", label: "Модели постобработки", icon: Icon.Wand },
-  { id: "history", label: "История", icon: Icon.Clock },
-  { id: "dictionary", label: "Словарь", icon: Icon.Book },
+  { id: "dashboard", label: "Главная" },
+  { id: "asr", label: "Модели распознавания" },
+  { id: "text", label: "Модели постобработки" },
+  { id: "history", label: "История" },
+  { id: "dictionary", label: "Словарь" },
 ] as const;
 
 type Route = { tab: TabId; settingsPage?: SettingsPageId };
@@ -84,7 +85,7 @@ function RouteFallback() {
 
 export default function App() {
   const [tab, setTab] = useState<TabId>("dashboard");
-  const [settingsPage, setSettingsPage] = useState<SettingsPageId>("dictation");
+  const [settingsPage, setSettingsPage] = useState<SettingsPageId>("app");
   const [settings, setSettings] = useState<Settings>({ ...DEFAULT_SETTINGS });
   const [loaded, setLoaded] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -271,6 +272,9 @@ export default function App() {
 
   useEffect(() => {
     const offs = [
+      subscribe<NoModelEvent>("asr:fallback", (event) => {
+        setNotice({message: event.payload.message, variant: "warning", actionLabel: "Модели", route: {tab: "asr"}});
+      }),
       subscribe<NoModelEvent>("no_model", (event) => {
         setNotice({
           message: event.payload?.message || "Выберите локальную модель распознавания.",
@@ -386,22 +390,27 @@ export default function App() {
         </div>
 
         <nav className="nav" aria-label="Основная навигация">
-          {NAV.map(({id, label, icon: NavIcon}) => {
+          {NAV.map(({id, label}) => {
             const active = id === "text" ? tab === "settings" && settingsPage === "text" : tab === id;
             return (
               <button key={id} type="button" className={`nav-item${active ? " active" : ""}`}
                 aria-current={active ? "page" : undefined}
                 onClick={() => id === "text" ? openSettings("text") : setTab(id)}>
-                <NavIcon className="ico" />
+                <SectionIcon name={id} />
                 <span>{label}</span>
               </button>
             );
           })}
         </nav>
+        <button type="button" className={`nav-item preferences-link${tab === "settings" && settingsPage !== "text" ? " active" : ""}`}
+          aria-current={tab === "settings" && settingsPage === "app" ? "page" : undefined}
+          onClick={() => openSettings("app")}>
+          <SectionIcon name="settings" /> Настройки
+        </button>
       </aside>
 
-      <main className="content">
-        <ErrorBoundary key={`${tab}-${tab === "settings" ? settingsPage : ""}`}>
+      <main className="content" key={tab === "settings" ? settingsPage : tab}>
+        <ErrorBoundary>
           <Suspense fallback={<RouteFallback />}>
             <div className="tab-fade">
               {tab === "dashboard" && (

@@ -44,3 +44,10 @@ export function modelLanguage(kind: string | undefined, current: string): string
   if (current === "en" || current === "ru") return current;
   return kind === "manual" ? "ru" : "auto";
 }
+
+// Ошибки на FLEURS из каталога Handy. В «Авто» ориентируемся на более сложный язык.
+export function signalLevel(errors: {ru?: number; en?: number}, language: string) {
+  const rate = (language === "ru" ? errors.ru : language === "en" ? errors.en : undefined)
+    ?? Math.max(errors.ru ?? 0, errors.en ?? 0);
+  return rate <= 4.5 ? 5 : rate <= 6 ? 4 : rate <= 8 ? 3 : rate <= 12 ? 2 : 1;
+}

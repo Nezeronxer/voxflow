@@ -1656,7 +1656,9 @@ fn maybe_start_partial_loop(capture: &Capture, ctx: &EngineCtx, target_fp: &Targ
     // Быстрая модель даёт черновик в капсуле, выбранная — точный финал.
     if !s.local_asr_model.is_empty() {
         s.stream_mode = "never".into();
-        if no_fast_model(&s) {
+        if no_fast_model(&s)
+            || (s.language == "en" && !crate::models::dir_model_ready(crate::models::PARAKEET_NAME))
+        {
             start_local_partial_loop(
                 capture,
                 ctx,
@@ -5195,7 +5197,7 @@ fn emit_stt_mode(app: &AppHandle, engine: &str, offline: bool) {
 fn emit_no_model(app: &AppHandle) {
     let _ = app.emit(
         "no_model",
-        serde_json::json!({ "message": "Выберите модель во вкладке «Модель»" }),
+        serde_json::json!({ "message": "Скачайте модель в разделе «Модели распознавания»" }),
     );
 }
 
@@ -5245,7 +5247,9 @@ fn local_asr(
                 if let Err(e) = other {
                     log::warn!("Ошибка {}: {e:#}", s.local_asr_model);
                 }
-                let _ = ctx.app.emit("model:error", serde_json::json!({"name": s.local_asr_model, "error":"Модель не распознала фразу. Включён резервный режим."}));
+                let _ = ctx.app.emit("asr:fallback", serde_json::json!({
+                    "message": "Выбранная модель не распознала фразу. Использую резервную модель."
+                }));
             }
         }
     }

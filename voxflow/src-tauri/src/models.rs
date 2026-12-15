@@ -171,34 +171,33 @@ impl DirModel {
 
 static DIR_MODELS: std::sync::LazyLock<Vec<DirModel>> = std::sync::LazyLock::new(|| {
     let mut models = vec![
-    // GigaAM — первой ONNX-записью: фронт рисует hero именно по порядку каталога.
-    DirModel {
-        name: GIGAAM_NAME,
-        label: "GigaAM v3 · быстрая",
-        kind: "gigaam",
-        base_url: "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/322c3b29492673eb7d0b434bfa9dfb8653e34d02/",
-        files: GIGAAM_ARTIFACTS.to_vec(),
-        folder: Some(crate::gigaam::GIGAAM_DIR),
-        downloading: AtomicBool::new(false),
-    },
-    DirModel {
-        name: GIGAAM_FP32_NAME,
-        label: "GigaAM v3 · полная",
-        kind: "gigaam",
-        base_url: "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/322c3b29492673eb7d0b434bfa9dfb8653e34d02/",
-        files: GIGAAM_FP32_ARTIFACTS.to_vec(),
-        folder: Some(crate::gigaam::GIGAAM_FP32_DIR),
-        downloading: AtomicBool::new(false),
-    },
-    DirModel {
-        name: PARAKEET_NAME,
-        label: "Parakeet TDT v3",
-        kind: "parakeet",
-        base_url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce/",
-        files: PARAKEET_ARTIFACTS.to_vec(),
-        folder: Some(crate::parakeet::PARAKEET_DIR),
-        downloading: AtomicBool::new(false),
-    },
+        DirModel {
+            name: GIGAAM_NAME,
+            label: "GigaAM v3 · быстрая",
+            kind: "gigaam",
+            base_url: "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/322c3b29492673eb7d0b434bfa9dfb8653e34d02/",
+            files: GIGAAM_ARTIFACTS.to_vec(),
+            folder: Some(crate::gigaam::GIGAAM_DIR),
+            downloading: AtomicBool::new(false),
+        },
+        DirModel {
+            name: GIGAAM_FP32_NAME,
+            label: "GigaAM v3 · полная",
+            kind: "gigaam",
+            base_url: "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/322c3b29492673eb7d0b434bfa9dfb8653e34d02/",
+            files: GIGAAM_FP32_ARTIFACTS.to_vec(),
+            folder: Some(crate::gigaam::GIGAAM_FP32_DIR),
+            downloading: AtomicBool::new(false),
+        },
+        DirModel {
+            name: PARAKEET_NAME,
+            label: "Parakeet TDT v3",
+            kind: "parakeet",
+            base_url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce/",
+            files: PARAKEET_ARTIFACTS.to_vec(),
+            folder: Some(crate::parakeet::PARAKEET_DIR),
+            downloading: AtomicBool::new(false),
+        },
     ];
     let extra: Vec<DirModel> = serde_json::from_str(include_str!("../../src/asr-catalog.json"))
         .expect("встроенный каталог распознавания");
@@ -238,7 +237,6 @@ pub fn gigaam_fp32_dir() -> std::path::PathBuf {
 }
 
 pub fn list() -> Vec<ModelInfo> {
-    // Порядок каталога важен: фронт рисует hero-карточку по первой GigaAM.
     let info = |name: &str, label: &str, size_mb: u32, installed: bool, kind: &str| ModelInfo {
         name: name.to_string(),
         label: label.to_string(),
@@ -269,7 +267,7 @@ pub fn list() -> Vec<ModelInfo> {
 fn verify_sha256(path: &std::path::Path, expected: &str) -> Result<()> {
     let mut file = std::fs::File::open(path)?;
     let mut digest = Sha256::new();
-    let mut buffer = [0_u8; 1024 * 1024];
+    let mut buffer = vec![0_u8; 1024 * 1024];
     loop {
         let read = file.read(&mut buffer)?;
         if read == 0 {
@@ -511,21 +509,18 @@ pub(crate) struct ModelPlan {
     pub download_fp32: bool,
 }
 
-/// Чистый выбор без ФС (D-042, D-065): уже установленная годная модель важнее
-/// загрузки. GigaAM нужна русскому и авто (и английскому без Parakeet - тот
-/// же маршрут авто); Parakeet для авто качается сам - он вместо Whisper
-/// распознаёт английский. Явный `en` Parakeet сам не качает (как и раньше).
+/// Для английского нужен Parakeet, для русского — GigaAM, для авто — обе.
+/// Учитываем отказ от фоновой загрузки Parakeet и полной GigaAM.
 pub(crate) fn plan_local_models(language: &str, installed: &InstalledModels) -> ModelPlan {
     let language = language.trim().to_ascii_lowercase();
     let english = language == "en" || language == "english";
     let russian = language == "ru" || language == "russian";
     let gigaam_any = installed.gigaam_fp32 || installed.gigaam_int8;
     let mut download = Vec::new();
-    let parakeet_covers = english && installed.parakeet;
-    if !gigaam_any && !parakeet_covers {
+    if !english && !gigaam_any {
         download.push(GIGAAM_NAME.to_string());
     }
-    if !russian && !english && !installed.parakeet && !installed.parakeet_opted_out {
+    if !russian && !installed.parakeet && !installed.parakeet_opted_out {
         download.push(PARAKEET_NAME.to_string());
     }
     ModelPlan {
@@ -1168,11 +1163,15 @@ mod tests {
             plan_local_models("auto", &none).download,
             [GIGAAM_NAME, PARAKEET_NAME]
         );
-        // Явный en с Parakeet - GigaAM не нужна; без Parakeet en идёт как авто на GigaAM.
+        // Если выбран английский, наличие русской модели не заменяет Parakeet.
         let parakeet_only = installed(false, false, true);
         assert!(plan_local_models("en", &parakeet_only).download.is_empty());
         assert!(!plan_local_models("en", &parakeet_only).download_fp32);
-        assert_eq!(plan_local_models("en", &none).download, [GIGAAM_NAME]);
+        assert_eq!(plan_local_models("en", &none).download, [PARAKEET_NAME]);
+        assert_eq!(
+            plan_local_models("en", &installed(true, false, false)).download,
+            [PARAKEET_NAME]
+        );
     }
 
     #[test]
@@ -1180,6 +1179,7 @@ mod tests {
         let mut inst = installed(false, true, false);
         inst.fp32_opted_out = true;
         inst.parakeet_opted_out = true;
+        assert!(plan_local_models("en", &inst).download.is_empty());
         let plan = plan_local_models("auto", &inst);
         assert!(plan.download.is_empty());
         assert!(!plan.download_fp32);

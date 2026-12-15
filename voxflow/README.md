@@ -160,3 +160,24 @@ Settings button opens the release page: install the new package with `apt`,
   Select a compatible language explicitly for Canary 1B v2.
 - Cloud STT/rewrite: optional BYOK; local fallback preserves the selected local
   router.
+
+### Проверка распознавания в 3.0
+
+Для проверки капсулы и вставки на Windows, macOS и Linux запустите CI вручную
+на нужной ветке. Тесты используют отдельный каталог, две синтетические фразы на русском
+и [английский образец whisper.cpp](https://github.com/ggml-org/whisper.cpp/blob/master/samples/jfk.wav).
+Они проверяют распознавание, поступление слов в окно, абзацы после паузы и вставку.
+
+Для сравнения моделей в Linux и macOS укажите тестовый каталог данных с подкаталогом
+`models` и папку WAV с файлами `ru-*.wav` и `en-*.wav`. Команда выполняется из `voxflow/src-tauri`.
+
+```sh
+VOXFLOW_TEST_DATA_DIR=/path/to/test-profile VOXFLOW_ASR_TEST=/path/to/wav \
+  cargo test --locked --lib catalog_wav -- --ignored --nocapture
+```
+
+Фильтр `VOXFLOW_ASR_MODEL` ограничивает тест одним идентификатором модели.
+Команда выводит распознанные фразы в терминал. Используйте открытые тестовые записи.
+Индикатор в приложении использует данные Handy для семейства модели на FLEURS.
+Пять, четыре, три и две полоски соответствуют ошибке не более 4,5 %, 6 %, 8 % и 12 %.
+При большей ошибке остаётся одна полоска. В авторежиме учитывается худшая из доступных оценок.

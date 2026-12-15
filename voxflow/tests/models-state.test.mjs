@@ -64,3 +64,14 @@ test("язык выбранной модели согласован с режи�
   assert.equal(modelLanguage("bilingual", "auto"), "auto");
   assert.equal(modelLanguage("bilingual", "en"), "en");
 });
+
+test("индикатор FLEURS учитывает язык, двуязычную и одноязычную модель", async () => {
+  const { signalLevel } = await import("../src/modelsState.ts");
+  const both = {ru: 10.3, en: 4.23};
+  assert.equal(signalLevel(both, "en"), 5);
+  assert.equal(signalLevel(both, "ru"), 2);
+  assert.equal(signalLevel(both, "auto"), 2);
+  assert.equal(signalLevel({en: 7.14}, "ru"), 3);
+  assert.equal(signalLevel({ru: 5.35}, "auto"), 4);
+  assert.equal(signalLevel({ru: 22.92}, "ru"), 1);
+});

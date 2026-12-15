@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { saveSettings, sttTest } from "../api";
-import { PageHead, SectionShell, Field, Select, Switch, Icon } from "../ui";
+import { PageHead, SectionShell, Field, Select, SettingSlider, Switch, Icon } from "../ui";
 import type { Settings } from "../types";
 import SecretControl from "../components/SecretControl";
 
@@ -205,14 +205,9 @@ export default function Stt({
           icon={Icon.Clock} label="Время до выгрузки"
           hint="Стрелки меняют время на одну минуту."
         >
-          <div className="overlay-scale-control">
-            <input type="range" min={1} max={1440} step={1}
-              aria-label="Выгружать через" aria-valuetext={`${settings.asr_unload_after_min} мин`}
-              style={{ backgroundSize: `${(settings.asr_unload_after_min - 1) * 100 / 1439}% 4px, 100% 4px` }}
-              value={settings.asr_unload_after_min}
-              onChange={(e) => update({ asr_unload_after_min: e.currentTarget.valueAsNumber })} />
-            <output>{settings.asr_unload_after_min} мин</output>
-          </div>
+          <SettingSlider label="Время до выгрузки" min={1} max={1440}
+            value={settings.asr_unload_after_min} formatted={`${settings.asr_unload_after_min} мин`}
+            onChange={(v) => update({asr_unload_after_min: v})} />
         </Field>
       )}
 

@@ -268,9 +268,7 @@ export function downloadModel(name: string): Promise<void> {
     });
     return Promise.resolve();
   }
-  return safe<void>(async () => {
-    await invoke("download_model", { name });
-  }, undefined);
+  return invoke<void>("download_model", { name });
 }
 
 // Отмена оставляет .part на диске: следующий downloadModel продолжит с места.

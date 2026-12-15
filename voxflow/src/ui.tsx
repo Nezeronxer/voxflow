@@ -122,6 +122,31 @@ export function Field({
   );
 }
 
+export function SettingSlider({label, min, max, step = 1, value, formatted, onChange, reset}: {
+  label: string;
+  min: number;
+  max: number;
+  step?: number;
+  value: number;
+  formatted: string;
+  onChange: (value: number) => void;
+  reset?: number;
+}) {
+  const percent = 100 * (value - min) / (max - min);
+  return (
+    <div className="setting-slider">
+      <input type="range" min={min} max={max} step={step} value={value}
+        style={{backgroundSize: `${percent}% 6px, 100% 6px`}}
+        aria-label={label} aria-valuetext={formatted}
+        onChange={(event) => onChange(event.currentTarget.valueAsNumber)} />
+      {reset === undefined ? <output>{formatted}</output> :
+        <button type="button" className="scale-value" disabled={value === reset}
+          title={`Вернуть ${reset} %`} aria-label={`Вернуть размер капсулы ${reset} %`}
+          onClick={() => onChange(reset)}>{formatted}</button>}
+    </div>
+  );
+}
+
 /* ---------- Select helper ---------- */
 export function Select({
   value,

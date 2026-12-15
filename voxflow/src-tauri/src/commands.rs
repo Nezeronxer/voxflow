@@ -141,8 +141,8 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, mut settings: Setti
     if let Some(menu) = state.lang_menu.lock().as_ref() {
         menu.sync(&settings.language);
     }
-    // Смену языка фиксируем при подмене снимка в памяти — по ней ниже греем движок.
-    let lang_changed = {
+    // Переключение модели и числа потоков тоже требует прогрева.
+    let asr_changed = {
         let mut cur = state.settings.lock();
         let changed = cur.language != settings.language
             || cur.local_asr_model != settings.local_asr_model
@@ -191,13 +191,13 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, mut settings: Setti
     // Язык сменился → фоновый прогрев движка под новые настройки: без него первый
     // Start после переключения на en/auto синхронно грузит ~650 МБ Parakeet и
     // подвешивает начало диктовки на секунды.
-    if lang_changed {
+    if asr_changed {
         if let Err(e) = state.engine_tx.lock().send(EngineCmd::Warmup) {
             log::warn!("warmup после смены языка не отправился: {e}");
         }
     }
     // Модель, ставшая ненужной после смены языка, освобождает память (D-053).
-    if lang_changed {
+    if asr_changed {
         if let Err(e) = state
             .engine_tx
             .lock()
@@ -212,7 +212,7 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, mut settings: Setti
     if settings.ai_backend != previous.ai_backend {
         crate::local_ai::spawn_adopt_installed(app.clone(), settings.clone());
     }
-    if lang_changed {
+    if previous.language != settings.language {
         models::ensure_default_models(app, &settings);
     }
     Ok(())

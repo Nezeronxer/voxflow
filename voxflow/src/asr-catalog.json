@@ -11,7 +11,11 @@
         "size_bytes": 255076352,
         "sha256": "debd6179b9948beba5c60c0944285e577f732610dd50dee1233884e4b46e3e29"
       }
-    ]
+    ],
+    "errors": {
+      "ru": 4.36,
+      "en": 4.92
+    }
   },
   {
     "name": "parakeet-unified-en-0.6b",
@@ -25,7 +29,10 @@
         "size_bytes": 731357568,
         "sha256": "4b50b6dd862bf6e346929aaf4f5eaacec003bfa3f56462d6c874b41ef2f38795"
       }
-    ]
+    ],
+    "errors": {
+      "en": 3.99
+    }
   },
   {
     "name": "Qwen3-ASR-1.7B",
@@ -39,7 +46,11 @@
         "size_bytes": 2185030624,
         "sha256": "9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7"
       }
-    ]
+    ],
+    "errors": {
+      "ru": 6.25,
+      "en": 3.23
+    }
   },
   {
     "name": "parakeet-ultra",
@@ -53,7 +64,11 @@
         "size_bytes": 740363168,
         "sha256": "007a59761e9258779f189df396b50d12b83bb5b79e66df4b955c230d2f2a0a59"
       }
-    ]
+    ],
+    "errors": {
+      "ru": 5.63,
+      "en": 4.26
+    }
   },
   {
     "name": "Qwen3-ASR-0.6B",
@@ -67,7 +82,11 @@
         "size_bytes": 850423456,
         "sha256": "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8"
       }
-    ]
+    ],
+    "errors": {
+      "ru": 10.3,
+      "en": 4.23
+    }
   },
   {
     "name": "gigaam-multilingual-v2-e2e-rnnt",
@@ -81,7 +100,11 @@
         "size_bytes": 827548800,
         "sha256": "7918692c4479aef98a73df426df7d0487919676880f5ce667d8c484413cfaf03"
       }
-    ]
+    ],
+    "errors": {
+      "ru": 4.03,
+      "en": 4.52
+    }
   },
   {
     "name": "gigaam-v3-e2e-ctc",
@@ -95,7 +118,10 @@
         "size_bytes": 272151136,
         "sha256": "9ccce4750dc813a493d96ca15ee251712bedec15ac9a02fa3d2bd732f08ae5eb"
       }
-    ]
+    ],
+    "errors": {
+      "ru": 5.53
+    }
   },
   {
     "name": "canary-1b-v2",
@@ -109,7 +135,11 @@
         "size_bytes": 1144290016,
         "sha256": "224f83d1bc487b3303b495a7d6874912fdece93de19d1a04b550829c30a5d289"
       }
-    ]
+    ],
+    "errors": {
+      "ru": 7.83,
+      "en": 4.47
+    }
   },
   {
     "name": "moonshine-base",
@@ -123,7 +153,10 @@
         "size_bytes": 77476480,
         "sha256": "7f0027dfd857d310b63a85ef57cadf183da712cc374f85a648f8bc18aaa2efc8"
       }
-    ]
+    ],
+    "errors": {
+      "en": 12.25
+    }
   },
   {
     "name": "moonshine-streaming-medium",
@@ -137,7 +170,10 @@
         "size_bytes": 295793568,
         "sha256": "f7c9564249b508f6012927ec4f9e536087da53a7047f858ca9975bea5f75299e"
       }
-    ]
+    ],
+    "errors": {
+      "en": 7.87
+    }
   },
   {
     "name": "cohere-transcribe-2.0-nano",
@@ -151,7 +187,10 @@
         "size_bytes": 527797280,
         "sha256": "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89"
       }
-    ]
+    ],
+    "errors": {
+      "en": 4.05
+    }
   },
   {
     "name": "granite-speech-5.0-470m-turboctc",
@@ -165,7 +204,10 @@
         "size_bytes": 505606496,
         "sha256": "0408fe0b33be19af5be423d8ba6b43768608b6f065e1ac97b78c84b55c140738"
       }
-    ]
+    ],
+    "errors": {
+      "en": 4.61
+    }
   },
   {
     "name": "SenseVoiceSmall",
@@ -179,7 +221,10 @@
         "size_bytes": 252684608,
         "sha256": "6c759ee4c9748c9b3f7a5a60ca74f0f7e685fb9d45d1378fce7cfd62f59adf29"
       }
-    ]
+    ],
+    "errors": {
+      "en": 7.14
+    }
   },
   {
     "name": "canary-180m-flash",
@@ -193,7 +238,10 @@
         "size_bytes": 218447648,
         "sha256": "f942ab746040b531a29ab78ca3afc8dc9564efd8e4c942b5541e53644be9c408"
       }
-    ]
+    ],
+    "errors": {
+      "en": 5.98
+    }
   },
   {
     "name": "parakeet-tdt-0.6b-v2",
@@ -207,7 +255,10 @@
         "size_bytes": 729574912,
         "sha256": "f0d0e99cebb6d3b83f1f7069b82b5d3c2e39a54545b0da039cb4bafd9c4e5caa"
       }
-    ]
+    ],
+    "errors": {
+      "en": 4.11
+    }
   },
   {
     "name": "whisper-large-v3",
@@ -221,7 +272,11 @@
         "size_bytes": 3095033483,
         "sha256": "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2"
       }
-    ]
+    ],
+    "errors": {
+      "ru": 4.96,
+      "en": 4.03
+    }
   },
   {
     "name": "whisper-large-v3-turbo",
@@ -235,7 +290,11 @@
         "size_bytes": 1624555275,
         "sha256": "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69"
       }
-    ]
+    ],
+    "errors": {
+      "ru": 5.93,
+      "en": 4.38
+    }
   },
   {
     "name": "whisper-medium.en",
@@ -249,7 +308,10 @@
         "size_bytes": 1533774781,
         "sha256": "cc37e93478338ec7700281a7ac30a10128929eb8f427dda2e865faa8f6da4356"
       }
-    ]
+    ],
+    "errors": {
+      "en": 4.88
+    }
   },
   {
     "name": "whisper-small",
@@ -263,7 +325,11 @@
         "size_bytes": 487601967,
         "sha256": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"
       }
-    ]
+    ],
+    "errors": {
+      "ru": 11.9,
+      "en": 6.51
+    }
   },
   {
     "name": "whisper-base",
@@ -277,6 +343,10 @@
         "size_bytes": 147951465,
         "sha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"
       }
-    ]
+    ],
+    "errors": {
+      "ru": 22.92,
+      "en": 9.88
+    }
   }
 ]

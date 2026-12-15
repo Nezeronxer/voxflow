@@ -368,6 +368,7 @@ impl Settings {
         self.rewrite_max_output_tokens = self.rewrite_max_output_tokens.clamp(256, 32_768);
         self.ai_timeout_s = self.ai_timeout_s.clamp(5, 300);
         self.asr_unload_after_min = self.asr_unload_after_min.clamp(1, 1440);
+        self.threads = self.threads.min(32);
         self.rewrite_auth_header = sanitized_header_name(&self.rewrite_auth_header);
     }
 
@@ -648,6 +649,27 @@ mod tests {
             reloaded.double_tap_behavior_version,
             DOUBLE_TAP_BEHAVIOR_VERSION
         );
+    }
+
+    #[test]
+    fn local_model_survives_restart_only_with_compatible_language() {
+        let mut s = Settings {
+            language: "en".into(),
+            local_asr_model: "moonshine-base".into(),
+            threads: u32::MAX,
+            ..Default::default()
+        };
+        s.normalize_user_values();
+        assert_eq!(s.threads, 32);
+        let mut restored: Settings =
+            serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        restored.normalize_user_values();
+        assert_eq!(restored.local_asr_model, "moonshine-base");
+        restored.language = "ru".into();
+        restored.normalize_user_values();
+        assert!(restored.local_asr_model.is_empty());
+        let old: Settings = serde_json::from_str(r#"{"language":"ru"}"#).unwrap();
+        assert!(old.local_asr_model.is_empty());
     }
 
     #[test]

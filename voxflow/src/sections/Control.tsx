@@ -13,6 +13,7 @@ import {
   Field,
   Select,
   Switch,
+  SettingSlider,
   HotkeyCapture,
   normalizeTheme,
   HOTKEY_FIELD_HINT,
@@ -291,33 +292,10 @@ export default function Control({
           icon={Icon.Capsule} label="Размер капсулы"
           hint="От 75 до 150 %. Размер меняется сразу."
         >
-          {/* Кнопки −/+ убраны: ползунок сам шагает стрелками с клавиатуры,
-              так что они дублировали его, а не добавляли доступности. */}
-          <div className="overlay-scale-control">
-            <input
-              type="range"
-              min={OVERLAY_SCALE_MIN * 100}
-              max={OVERLAY_SCALE_MAX * 100}
-              step={OVERLAY_SCALE_STEP * 100}
-              style={{ backgroundSize: `${(overlayScale - OVERLAY_SCALE_MIN) / (OVERLAY_SCALE_MAX - OVERLAY_SCALE_MIN) * 100}% 4px, 100% 4px` }}
-              value={overlayPercent}
-              onChange={(event) =>
-                update({ overlay_scale: Number(event.currentTarget.value) / 100 })
-              }
-              aria-label="Размер капсулы"
-              aria-valuetext={`${overlayPercent}%`}
-            />
-            <button
-              type="button"
-              className="scale-value"
-              title="Вернуть размер 100 %"
-              aria-label="Вернуть размер капсулы 100 %"
-              disabled={overlayPercent === 100}
-              onClick={() => update({ overlay_scale: 1 })}
-            >
-              {overlayPercent} %
-            </button>
-          </div>
+          <SettingSlider label="Размер капсулы" min={OVERLAY_SCALE_MIN * 100}
+            max={OVERLAY_SCALE_MAX * 100} step={OVERLAY_SCALE_STEP * 100} reset={100}
+            value={overlayPercent} formatted={`${overlayPercent} %`}
+            onChange={(v) => update({overlay_scale: v / 100})} />
         </Field>
       </div>
 

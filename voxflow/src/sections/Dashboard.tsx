@@ -288,12 +288,9 @@ export default function Dashboard({
               <small>{languageLabel(settings.language)} · {privacy.audioServices.join(", ") || "На устройстве"}</small></span>
             <b aria-hidden="true">›</b>
           </button>
-          <button type="button" onClick={() => onOpenSettings("dictation")}>
+          <button type="button" onClick={() => onOpenSettings("app")}>
             <span>Микрофон и клавиши<small>{settings.input_device || "Системный микрофон"}</small></span>
             <b aria-hidden="true">›</b>
-          </button>
-          <button type="button" onClick={() => onOpenSettings("app")}>
-            <span>Настройки программы</span><b aria-hidden="true">›</b>
           </button>
         </aside>
       </div>

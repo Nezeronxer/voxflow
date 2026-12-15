@@ -1,3 +1,4 @@
+import catalog from "../asr-catalog.json";
 import { useEffect, useRef, useState } from "react";
 import {
   listModels,
@@ -9,8 +10,8 @@ import {
   revealPath,
   openExternalUrl,
 } from "../api";
-import { PageHead, Field, Icon, Select } from "../ui";
-import { deleteConfirmText, modelLanguage, modelSizeText } from "../modelsState";
+import { PageHead, Field, Icon, Select, SettingSlider } from "../ui";
+import { deleteConfirmText, modelLanguage, modelSizeText, signalLevel } from "../modelsState";
 import type {
   Settings,
   ModelInfo,
@@ -104,10 +105,23 @@ const KIND_NOTE: Record<string, string> = {
   manual: "Русский или английский · язык вручную",
 };
 
+function ModelSignal({model, language}: {model: ModelInfo; language: string}) {
+  const errors = catalog.find((m) => m.name === model.name)?.errors ??
+    (model.kind === "parakeet" ? {en: 4.83, ru: 6.54} : {ru: 5.35, en: undefined});
+  const level = signalLevel(errors, language);
+  const rates = [errors.ru != null && `русский ${errors.ru.toLocaleString("ru-RU")} %`,
+    errors.en != null && `английский ${errors.en.toLocaleString("ru-RU")} %`].filter(Boolean).join(", ");
+  const hint = `Распознавание — ${level} из 5. Ошибки на FLEURS по данным Handy — ${rates}. Оценка для семейства модели.`;
+  return <span className="model-signal" role="img" aria-label={hint} title={hint}>
+    {[1,2,3,4,5].map((n) => <i key={n} className={n <= level ? "lit" : ""} style={{height: 3 + 3 * n}} />)}
+  </span>;
+}
+
 // Строка модели: название, язык и размер, справа — действие по состоянию:
 // прогресс с отменой, удалить, скачать.
 function ModelRow({
   model,
+  language,
   prog,
   selected,
   onSelect,
@@ -115,6 +129,7 @@ function ModelRow({
   onDelete,
 }: {
   model: ModelInfo;
+  language: string;
   prog?: Progress;
   selected: boolean;
   onSelect?: () => void;
@@ -127,9 +142,13 @@ function ModelRow({
   const [deleting, setDeleting] = useState(false);
   return (
     <div className="model-row">
+      <ModelSignal model={model} language={language} />
       <div className="model-info">
         <div className="model-name">
           {cleanLabel(model.label || model.name)}
+          {model.name === "gigaam-v4-e2e-rnnt" && <span className="badge accent">Для двух языков</span>}
+          {model.name === "gigaam-multilingual-v2-e2e-rnnt" && <span className="badge">Для русского</span>}
+          {model.name === "parakeet-ultra" && <span className="badge">Для английского</span>}
           {selected && <span className="badge">Выбрана</span>}
         </div>
         <div className="model-size">
@@ -285,7 +304,11 @@ export default function Models({
       ...prev,
       [name]: { received: 0, total: 0 },
     }));
-    await downloadModel(name);
+    try {
+      await downloadModel(name);
+    } catch (e) {
+      setProgress((prev) => ({...prev, [name]: {received: 0, total: 0, error: String(e)}}));
+    }
   }
 
   async function onDelete(name: string) {
@@ -301,20 +324,24 @@ export default function Models({
 
   const base = models.filter((m) => m.kind === "gigaam" || m.kind === "parakeet");
   const choices = models.filter((m) => !base.includes(m));
-  const local = settings.stt_provider === "local" && !settings.cloud_asr;
+  const local = settings.stt_provider === "local";
   const selected = choices.find((m) => m.name === settings.local_asr_model);
-  const visible = choices.filter((m) => filter === "all" ||
-    (filter === "installed" ? m.installed : [filter, "manual", "bilingual"].includes(m.kind ?? "")));
+  const visible = choices
+    .filter((m) => filter === "all" ||
+      (filter === "installed" ? m.installed : [filter, "manual", "bilingual"].includes(m.kind ?? "")))
+    .sort((a, b) => Number(b === selected) - Number(a === selected) || Number(b.installed) - Number(a.installed));
   const choose = (m?: ModelInfo) => {
-    const language = m ? modelLanguage(m.kind, settings.language) : settings.language;
+    const requested = filter === "ru" || filter === "en" ? filter : settings.language;
+    const language = m ? modelLanguage(m.kind, requested) : settings.language;
     update({ local_asr_model: m?.name ?? "", language, stt_provider: "local", cloud_asr: false });
   };
   const row = (m: ModelInfo) => (
     <ModelRow
       key={m.name}
       model={m}
+      language={filter === "ru" || filter === "en" ? filter : settings.language}
       prog={progress[m.name]}
-      selected={local && selected === m && m.installed}
+      selected={selected === m && m.installed && local}
       onSelect={base.includes(m) ? undefined : () => choose(m)}
       onDownload={onDownload}
       onDelete={onDelete}
@@ -370,35 +397,20 @@ export default function Models({
     </div>
   );
 
-  const advanced = (
-    <>
-      <Field label="Потоки процессора" hint="0 — автоматически">
-        <input
-          type="number"
-          min={0}
-          max={32}
-          value={settings.threads}
-          onChange={(e) => {
-            const n = parseInt(e.currentTarget.value, 10);
-            update({
-              threads: Number.isFinite(n) ? Math.min(32, Math.max(0, n)) : 0,
-            });
-          }}
-        />
-      </Field>
-    </>
-  );
-
   return (
     <div className="content-inner settings-flat">
       <PageHead
         title="Модели распознавания"
-        desc="Переводят голос в текст прямо на компьютере, без интернета."
+        desc="Работают без интернета. Чем больше полосок, тем точнее распознавание в тесте FLEURS."
       />
       {main}
       <details className="card settings-advanced">
         <summary>Дополнительно</summary>
-        {advanced}
+        <Field icon={Icon.Cube} label="Потоки процессора" hint="В крайнем левом положении число потоков выбирается автоматически.">
+          <SettingSlider label="Потоки процессора" min={0} max={32}
+            value={settings.threads} formatted={settings.threads === 0 ? "Авто" : String(settings.threads)}
+            onChange={(threads) => update({ threads })} />
+        </Field>
       </details>
     </div>
   );

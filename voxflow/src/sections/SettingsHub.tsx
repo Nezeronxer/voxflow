@@ -16,7 +16,7 @@ import LocalLlm from "./LocalLlm";
  * язык распознавания редактировался и в «Основных», и в «Моделях». Пользователь
  * не нашёл поле своего ключа, хотя оно было на месте с 2.0.17.
  */
-export type SettingsPageId = "dictation" | "text" | "app";
+export type SettingsPageId = "text" | "app";
 
 // Редко нужные настройки страницы — одним свёрнутым блоком внизу, чтобы первый
 // экран показывал только то, что меняют чаще всего.
@@ -59,39 +59,14 @@ export default function SettingsHub({
 
   return (
     <div className="content-inner settings-flat preferences">
-      <PageHead title={page === "dictation" ? "Микрофон и клавиши" : "Настройки программы"} />
-      {page === "dictation" && (
-        <>
-          <Control
-            settings={settings}
-            update={update}
-            persist={persist}
-            scope="dictation"
-            embedded
-          />
-          <Stt settings={settings} update={update} persist={persist} part="main" />
-          <Advanced>
-            <Control
-              settings={settings}
-              update={update}
-              persist={persist}
-              scope="dictation-advanced"
-              embedded
-            />
-            <Stt settings={settings} update={update} persist={persist} part="advanced" />
-          </Advanced>
-        </>
-      )}
-
-      {page === "app" && (
-        <Control
-          settings={settings}
-          update={update}
-          persist={persist}
-          scope="app"
-          embedded
-        />
-      )}
+      <PageHead title="Настройки" />
+      <Control settings={settings} update={update} persist={persist} scope="dictation" embedded />
+      <Stt settings={settings} update={update} persist={persist} part="main" />
+      <Control settings={settings} update={update} persist={persist} scope="app" embedded />
+      <Advanced>
+        <Control settings={settings} update={update} persist={persist} scope="dictation-advanced" embedded />
+        <Stt settings={settings} update={update} persist={persist} part="advanced" />
+      </Advanced>
       <footer className="settings-statusbar">
         <span className={`settings-private${egress.local ? "" : " cloud"}`}>
           {egress.local ? (
