@@ -104,15 +104,16 @@ produces an error naming the package for your distribution.
 |---|---|---|
 | `xprop` | x11-utils / xorg-x11-utils / xorg-xprop / xprop | X11: active window, Ctrl+Shift+V in terminals |
 | `pactl` | pulseaudio-utils / pulseaudio-utils / libpulse / pulseaudio-utils | mute system output while dictating (PulseAudio and PipeWire) |
-| `wtype` | wtype (all four) | Wayland text insertion on Sway, Hyprland, river |
+| `hyprctl` | included with Hyprland | Check the original window and paste approved dictation |
+| `wtype` | wtype (all four) | Wayland typing and shortcuts on Sway, Hyprland and river |
 | `ydotool` | ydotool (all four) | Wayland text insertion on GNOME and KDE (needs `ydotoold` and access to `/dev/uinput`) |
 
 ### X11
 
-Everything works out of the box: the global hotkey (hold to talk, double tap to
-latch) comes from XRecord, text is inserted with the clipboard plus Ctrl+V
-(Ctrl+Shift+V when a known terminal is focused, which needs `xprop`) and the
-previous clipboard is restored afterwards.
+XRecord handles the global hotkey. Hold it to talk or double-tap to latch.
+Review the finished text in the overlay and click **Вставить** to paste it.
+VoxFlow uses Ctrl+V or, with `xprop` and a recognized terminal, Ctrl+Shift+V.
+The approved text stays on the clipboard. **Отмена** and Esc leave it untouched.
 
 ### Wayland
 
@@ -131,19 +132,19 @@ Wayland deliberately forbids global key capture and synthetic input, so:
   - `voxflow --cancel` aborts a dictation.
   For an AppImage use `/path/to/VoxFlow.AppImage --toggle`. The XDG
   GlobalShortcuts portal is not used.
-- **Insertion.** Needs `wtype` (Sway, Hyprland, river) or `ydotool` (GNOME,
-  KDE); the clipboard is handled through the `wlr-data-control` protocol where
-  the compositor has it and through XWayland otherwise. Terminals are not
-  detected on Wayland, so use Ctrl+V-compatible terminal settings or the
-  `type` insertion method there.
-- **Window context.** Wayland hides other windows, so per-app tone profiles and
-  the "window changed, do not paste" guard are unavailable.
-- **Overlay.** On Hyprland, Sway and KDE (compositors with the layer-shell
-  protocol) the overlay is a layer surface: it stays above all windows, never
-  takes focus and sits at the bottom centre; dragging it is not possible there.
-  Elsewhere (GNOME, X11) it is a regular window, so always-on-top and free
-  positioning depend on the compositor and GNOME ignores them. The overlay is
-  never click-through on Linux.
+- **Confirmation.** VoxFlow shows the finished text after processing.
+  **Вставить** pastes it once. **Отмена** cancels the dictation.
+  When processing fails, **Повторить** retries the same phrase and shows the result for review.
+- **Hyprland.** For clipboard paste, VoxFlow uses `hyprctl` to check the active
+  process and window before sending Ctrl+V or Ctrl+Shift+V to a recognized terminal.
+  If focus has moved to another window, the approved text stays on the clipboard
+  for manual paste. The check cannot distinguish fields inside the same window.
+- **Other Wayland sessions.** Install `wtype` on Sway or river, or `ydotool` on
+  GNOME or KDE. Window and terminal detection may be unavailable. Check focus
+  before clicking **Вставить**. Single-line dictation can also use the `type` method.
+- **Overlay.** On compositors with layer-shell support, the overlay stays above
+  other windows without taking keyboard focus. Drag its edge to reposition it.
+  On X11 and GNOME, positioning depends on the window manager.
 
 ### Updates
 
