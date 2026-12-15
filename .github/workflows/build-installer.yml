@@ -298,9 +298,10 @@ jobs:
           Write-Host "Installer Authenticode: $($installerSignature.Status)"
           Write-Host "Application Authenticode: $($appSignature.Status)"
 
-          # A fresh launch normally starts the 574 MB default-model download.
-          # Point child curl processes at a closed local port so this smoke test
-          # covers graceful offline startup without consuming the model payload.
+          # Model downloads use --noproxy "*". Keep the offline test local even for direct curl.
+          $env:CURL_HOME = Join-Path $env:RUNNER_TEMP "voxflow-offline"
+          New-Item -ItemType Directory -Path $env:CURL_HOME -Force | Out-Null
+          Set-Content -LiteralPath (Join-Path $env:CURL_HOME ".curlrc") -Encoding ascii -Value 'connect-to = "::127.0.0.1:9"'
           $env:HTTP_PROXY = "http://127.0.0.1:9"
           $env:HTTPS_PROXY = "http://127.0.0.1:9"
           $env:ALL_PROXY = "http://127.0.0.1:9"
@@ -337,14 +338,15 @@ jobs:
           # There is no deterministic command-line hook for the tray's graceful
           # Quit action. Force-stop only for hosted-runner cleanup, then relaunch;
           # this still catches startup/SQLite damage after an abrupt termination.
-          Stop-Process -Id $app.Id -Force
+          # Include the downloader so it cannot keep a model file open across launches.
+          $app.Kill($true)
           Wait-ForCondition -TimeoutSeconds 15 -FailureMessage "VoxFlow did not stop during smoke cleanup" -Condition {
             $app.HasExited
           }
 
           $relaunch = Start-Process -FilePath $exe -PassThru
           Wait-ForMainWindow -Process $relaunch -FailureMessage "VoxFlow did not relaunch after forced termination"
-          Stop-Process -Id $relaunch.Id -Force
+          $relaunch.Kill($true)
           Wait-ForCondition -TimeoutSeconds 15 -FailureMessage "Relaunched VoxFlow did not stop during smoke cleanup" -Condition {
             $relaunch.HasExited
           }
@@ -371,6 +373,9 @@ jobs:
           if (-not $uninstall.WaitForExit(300000)) {
             Stop-Process -Id $uninstall.Id -Force -ErrorAction SilentlyContinue
             throw "VoxFlow uninstaller timed out"
+          }
+          if ($uninstall.ExitCode -ne 0) {
+            throw "VoxFlow uninstaller failed with exit code $($uninstall.ExitCode)"
           }
           Wait-ForCondition -TimeoutSeconds 120 -FailureMessage "VoxFlow uninstall registration or executable survived uninstall" -Condition {
             -not (Get-VoxFlowUninstallEntry) -and -not (Test-Path -LiteralPath $exe)
