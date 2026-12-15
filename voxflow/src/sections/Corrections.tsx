@@ -4,7 +4,7 @@ import {
   correctionsUpsert,
   correctionsDelete,
 } from "../api";
-import { PageHead, SectionShell, Icon, Field, Switch } from "../ui";
+import { PageHead, Glyph, SectionShell, Icon, Field, Switch } from "../ui";
 import type { CorrectionEntry, Settings } from "../types";
 
 export default function Corrections({
@@ -51,15 +51,15 @@ export default function Corrections({
         />
       )}
 
-      <div className="card">
+      <div className={embedded ? undefined : "card"}>
         <div className="card-head">
-          <div className="card-title">Исправления</div>
+          {!embedded && <div className="card-title">Исправления</div>}
           <div className="sub">
-            Слово, которое распознаётся неправильно, и чем его заменять
+            Укажите, как VoxFlow должен исправлять частую ошибку распознавания.
           </div>
         </div>
 
-        <Field
+        <Field icon="brain"
           label="Учиться на моих правках"
           hint="Запоминать, когда вы правите вставленный текст. Иногда ошибается"
         >
@@ -70,7 +70,7 @@ export default function Corrections({
         </Field>
 
         {entries.length === 0 ? (
-          <div className="empty">Пока нет ни одного исправления</div>
+          <div className="lex-empty"><Glyph icon="pen-nib" /><span>Пока нет ни одного исправления</span><small>Например, гига ам → GigaAM</small></div>
         ) : (
           <table className="table">
             <thead>

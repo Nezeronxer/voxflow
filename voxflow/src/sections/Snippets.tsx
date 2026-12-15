@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { snippetList, snippetUpsert, snippetDelete } from "../api";
-import { PageHead, SectionShell, Switch, Icon } from "../ui";
+import { PageHead, Glyph, SectionShell, Switch, Icon } from "../ui";
 import type { SnippetEntry } from "../types";
 
 export default function Snippets({ embedded }: { embedded?: boolean }) {
@@ -80,9 +80,9 @@ export default function Snippets({ embedded }: { embedded?: boolean }) {
         />
       )}
 
-      <div className="card">
+      <div className={embedded ? undefined : "card"}>
         <div className="card-head">
-          <div className="card-title">Сниппеты</div>
+          {!embedded && <div className="card-title">Сниппеты</div>}
           <div className="sub">
             Триггер /адрес можно сказать как «адрес», «слэш адрес» или «сниппет адрес».
           </div>
@@ -98,7 +98,7 @@ export default function Snippets({ embedded }: { embedded?: boolean }) {
         )}
 
         {entries.length === 0 ? (
-          <div className="empty">Пока нет ни одного сниппета</div>
+          <div className="lex-empty"><Glyph icon="clipboard-text" /><span>Пока нет ни одного сниппета</span><small>Например, /ответ → Спасибо, я получил ваше письмо.</small></div>
         ) : (
           <table className="table">
             <thead>

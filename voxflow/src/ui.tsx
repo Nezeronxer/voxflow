@@ -103,6 +103,10 @@ export function SignalBars({level, hint}: {level: number; hint: string}) {
   </span>;
 }
 
+export function Glyph({icon}: {icon: keyof typeof settingsIcons}) {
+  return <svg aria-hidden="true" className="ico" viewBox="0 0 256 256" fill="currentColor">{settingsIcons[icon]}</svg>;
+}
+
 /* ---------- Labelled settings row ---------- */
 export function Field({
   icon,
@@ -118,7 +122,7 @@ export function Field({
   return (
     <div className="field">
       <div className={icon ? "field-heading" : undefined}>
-        {icon && <svg aria-hidden="true" className="ico" viewBox="0 0 256 256" fill="currentColor">{settingsIcons[icon]}</svg>}
+        {icon && <Glyph icon={icon} />}
         <div>
         <div className="field-label">{label}</div>
         {hint && <div className="field-hint">{hint}</div>}
