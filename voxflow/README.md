@@ -35,7 +35,11 @@ so the compiled frontend is embedded and the correct platform config is merged.
 Runtime resources are intentionally ignored in Git and must come from the
 checksum-verified release scripts/workflows.
 
-For local Windows packaging run `installer\build-motion.cmd` before compiling `installer\VoxFlow.iss`. The 32-bit helper runs inside Setup only.
+From the repository root, run `installer\build-motion.cmd` before compiling
+`installer\VoxFlow.iss` with Inno Setup 6.7.1. The x86 DirectComposition helper
+runs inside Setup only. It synchronizes the file icon and progress bar with the desktop
+compositor. Setup retains the progress-driven fallback if no compatible device is available.
+The Windows workflow tests both this helper and the installer lifecycle.
 
 - Tag release orchestrator: `.github/workflows/release.yml`
 - Windows reusable/manual artifact builder: `.github/workflows/build-installer.yml`
@@ -57,8 +61,7 @@ sets fail instead of silently publishing an untrusted artifact.
 
 ## Linux
 
-Linux x64 ships as `.deb` (Debian, Ubuntu, Mint), `.rpm` (Fedora, RHEL,
-openSUSE) and `.AppImage` (everything else, including Arch/Manjaro). The
+Linux x64 ships as `.deb`, `.rpm`, `.AppImage` and `.pkg.tar.zst` (Arch/Manjaro). The
 packages come from the release page; `deb`/`rpm` pull in webkit2gtk-4.1, GTK 3,
 gtk-layer-shell, ALSA and the Ayatana AppIndicator tray library automatically.
 ONNX Runtime (GigaAM, Parakeet, Silero VAD) is linked statically by the `ort`
@@ -144,16 +147,23 @@ Wayland deliberately forbids global key capture and synthetic input, so:
 
 ### Updates
 
+To verify and install the Arch package from the release directory containing the
+package and its matching `SHA256SUMS-linux.txt`, run:
+
+```sh
+grep -E '^[0-9a-f]{64}  VoxFlow-3\.0\.1-linux-x64\.pkg\.tar\.zst$' SHA256SUMS-linux.txt | sha256sum --check - &&
+  sudo pacman -U ./VoxFlow-3.0.1-linux-x64.pkg.tar.zst
+```
+
 The AppImage replaces itself with the verified release asset
-(`VoxFlow-<version>-linux-x64.AppImage`) and restarts. For `deb`/`rpm` the
+(`VoxFlow-<version>-linux-x64.AppImage`) and restarts. On Arch, the updater verifies the pacman package and runs `pacman -U` through polkit. For `deb`/`rpm` the
 Settings button opens the release page: install the new package with `apt`,
 `dnf` or `zypper`.
 
 ## Recognition routes
 
-- Explicit Russian: GigaAM v3.
-- Explicit English: Parakeet TDT v3 when installed.
-- Auto uses GigaAM v3 and Parakeet for English.
+- In automatic model selection, GigaAM v3 handles Russian and Parakeet TDT v3 handles English.
+- Users can select one of the 20 additional recognizers in [the catalog](src/asr-catalog.json). Each entry declares its supported languages.
 - The optional final recognizer uses transcribe.cpp 0.6.0 (requires CMake and a C++ compiler).
   Windows and Linux x64 load the matching ggml CPU module at runtime. On Linux keep
   the ASR libraries in resources/asr-linux beside the executable during development.
