@@ -5,7 +5,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
 import {
   checkForUpdate,
@@ -15,6 +14,8 @@ import {
   saveSettings,
   subscribe,
 } from "./api";
+import catalog from "./asr-catalog.json";
+import { modelLanguage } from "./modelsState";
 import { Icon, Toast, applyTheme, normalizeTheme } from "./ui";
 import FpsMeter from "./components/FpsMeter";
 import type {
@@ -50,31 +51,13 @@ export type TabId =
   | "dictionary"
   | "settings";
 
-// Меню по пути голоса: запись → распознавание → история, затем всё про текст.
-// Модели обработки текста живут в «Настройки → Обработка текста».
-const NAV_GROUPS: {
-  title: string;
-  items: {
-    id: Exclude<TabId, "settings">;
-    label: string;
-    icon: (props: { className?: string }) => ReactNode;
-  }[];
-}[] = [
-  {
-    title: "Диктовка",
-    items: [
-      { id: "dashboard", label: "Главная", icon: Icon.Mic },
-      { id: "asr", label: "Модели распознавания", icon: Icon.Wave },
-      { id: "history", label: "История", icon: Icon.Clock },
-    ],
-  },
-  {
-    title: "Текст",
-    items: [
-      { id: "dictionary", label: "Словарь", icon: Icon.Book },
-    ],
-  },
-];
+const NAV = [
+  { id: "dashboard", label: "Главная", icon: Icon.Mic },
+  { id: "asr", label: "Модели распознавания", icon: Icon.Wave },
+  { id: "text", label: "Модели постобработки", icon: Icon.Wand },
+  { id: "history", label: "История", icon: Icon.Clock },
+  { id: "dictionary", label: "Словарь", icon: Icon.Book },
+] as const;
 
 type Route = { tab: TabId; settingsPage?: SettingsPageId };
 type Notice = {
@@ -347,7 +330,14 @@ export default function App() {
   }, [enqueueSave]);
 
   function update(patch: Partial<Settings>) {
-    setSettings((previous) => ({ ...previous, ...patch }));
+    setSettings((previous) => {
+      const next = { ...previous, ...patch };
+      if (patch.language && next.local_asr_model) {
+        const model = catalog.find((m) => m.name === next.local_asr_model);
+        if (!model || modelLanguage(model.kind, patch.language) !== patch.language) next.local_asr_model = "";
+      }
+      return next;
+    });
   }
 
   function openSettings(page: SettingsPageId) {
@@ -390,51 +380,24 @@ export default function App() {
             ))}
           </div>
           <div>
-            <div className="brand-name">VoxFlow <span>2.4</span></div>
-            <div className="brand-sub">Диктовка на устройстве</div>
+            <div className="brand-name">VoxFlow <span>3.0</span></div>
+
           </div>
         </div>
 
         <nav className="nav" aria-label="Основная навигация">
-          {NAV_GROUPS.map((group) => (
-            <div className="nav-group" key={group.title}>
-              <div className="nav-group-title">{group.title}</div>
-              {group.items.map((item) => {
-                const NavIcon = item.icon;
-                const active = tab === item.id;
-                return (
-                  <button
-                    type="button"
-                    key={item.id}
-                    className={`nav-item${active ? " active" : ""}`}
-                    aria-current={active ? "page" : undefined}
-                    onClick={() => setTab(item.id)}
-                  >
-                    <NavIcon className="ico" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ))}
+          {NAV.map(({id, label, icon: NavIcon}) => {
+            const active = id === "text" ? tab === "settings" && settingsPage === "text" : tab === id;
+            return (
+              <button key={id} type="button" className={`nav-item${active ? " active" : ""}`}
+                aria-current={active ? "page" : undefined}
+                onClick={() => id === "text" ? openSettings("text") : setTab(id)}>
+                <NavIcon className="ico" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
         </nav>
-
-        <div className="sidebar-bottom">
-          <button
-            type="button"
-            className={`nav-item settings-entry${tab === "settings" ? " active" : ""}`}
-            aria-current={tab === "settings" ? "page" : undefined}
-            onClick={() => setTab("settings")}
-          >
-            <Icon.Sliders className="ico" />
-            <span>Настройки</span>
-          </button>
-          <div className="sidebar-foot">
-            <span className="dot-ok" />
-            <span>{loaded ? "Готов" : "Загрузка…"}</span>
-            <span className="sidebar-hotkey">{loaded ? settings.hotkey.replace("Meta", "⌘ ").replace("Control", "Ctrl ") : ""}</span>
-          </div>
-        </div>
       </aside>
 
       <main className="content">
@@ -453,7 +416,6 @@ export default function App() {
                   settings={settings}
                   update={update}
                   persist={enqueueSave}
-                  onPageChange={setSettingsPage}
                 />
               )}
             </div>

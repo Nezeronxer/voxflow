@@ -7,6 +7,7 @@ import {
   subscribe,
 } from "../api";
 import {
+  Icon,
   PageHead,
   SectionShell,
   Field,
@@ -139,7 +140,7 @@ export default function Control({
 
   const gpuField = (
     <Field
-      label="Графическое ускорение"
+      icon={Icon.Cube} label="Графическое ускорение"
       hint="Для встроенного ИИ. «Авто» — если видеокарта есть"
     >
       <div className="seg" role="radiogroup" aria-label="Графическое ускорение">
@@ -182,7 +183,7 @@ export default function Control({
           <div className="card-title">Запись</div>
         </div>
 
-        <Field label="Микрофон" hint="Устройство для записи речи">
+        <Field icon={Icon.Mic} label="Микрофон" hint="Устройство для записи речи">
           <Select
             value={settings.input_device}
             onChange={(v) => update({ input_device: v })}
@@ -191,7 +192,7 @@ export default function Control({
         </Field>
 
         <Field
-          label="Горячая клавиша диктовки"
+          icon={Icon.Keyboard} label="Горячая клавиша диктовки"
           hint={HOTKEY_FIELD_HINT}
         >
           <HotkeyCapture
@@ -203,8 +204,8 @@ export default function Control({
         </Field>
 
         <Field
-          label="Улучшить выделенное"
-          hint="Нажмите — выделенный текст будет переписан начисто"
+          icon={Icon.Wand} label="Улучшить выделенное"
+          hint="Исправить выделенный текст по нажатию клавиши."
         >
           <HotkeyCapture
             value={settings.improve_hotkey}
@@ -215,8 +216,8 @@ export default function Control({
         </Field>
 
         <Field
-          label="Режим"
-          hint="Удержание — пока клавиша зажата; переключатель — нажал и нажал снова"
+          icon={Icon.Sliders} label="Режим"
+          hint="Удерживайте клавишу или нажимайте для запуска и остановки."
         >
           <div className="seg" role="radiogroup" aria-label="Режим диктовки">
             {[
@@ -241,7 +242,7 @@ export default function Control({
         </Field>
 
         <Field
-          label="Двойное нажатие — без удержания"
+          icon={Icon.Clock} label="Двойное нажатие"
           hint="Два быстрых нажатия включают запись, держать клавишу не нужно"
         >
           <Switch
@@ -263,7 +264,7 @@ export default function Control({
         </div>
 
         <Field
-          label="Тема"
+          icon={Icon.Theme} label="Тема"
           hint="«Системная» следует за оформлением операционной системы. Применяется мгновенно и сохраняется автоматически."
         >
           {/* radiogroup: один выбор из трёх; активный сегмент — инверсия. */}
@@ -287,8 +288,8 @@ export default function Control({
         </Field>
 
         <Field
-          label="Размер плашки"
-          hint="Масштаб Flow Bar сохраняется автоматически и применяется без перезапуска."
+          icon={Icon.Capsule} label="Размер капсулы"
+          hint="От 75 до 150 %. Размер меняется сразу."
         >
           {/* Кнопки −/+ убраны: ползунок сам шагает стрелками с клавиатуры,
               так что они дублировали его, а не добавляли доступности. */}
@@ -298,21 +299,23 @@ export default function Control({
               min={OVERLAY_SCALE_MIN * 100}
               max={OVERLAY_SCALE_MAX * 100}
               step={OVERLAY_SCALE_STEP * 100}
+              style={{ backgroundSize: `${(overlayScale - OVERLAY_SCALE_MIN) / (OVERLAY_SCALE_MAX - OVERLAY_SCALE_MIN) * 100}% 4px, 100% 4px` }}
               value={overlayPercent}
               onChange={(event) =>
                 update({ overlay_scale: Number(event.currentTarget.value) / 100 })
               }
-              aria-label="Размер плавающей плашки"
+              aria-label="Размер капсулы"
               aria-valuetext={`${overlayPercent}%`}
             />
-            <output>{overlayPercent}%</output>
             <button
               type="button"
-              className="btn btn-sm"
+              className="scale-value"
+              title="Вернуть размер 100 %"
+              aria-label="Вернуть размер капсулы 100 %"
               disabled={overlayPercent === 100}
               onClick={() => update({ overlay_scale: 1 })}
             >
-              Сбросить
+              {overlayPercent} %
             </button>
           </div>
         </Field>
@@ -323,7 +326,7 @@ export default function Control({
           <div className="card-title">Приложение</div>
         </div>
 
-        <Field label="Звуки" hint="Сигнал при старте и завершении записи">
+        <Field icon={Icon.Speaker} label="Звуки" hint="Сигнал при старте и завершении записи">
           <Switch
             checked={settings.play_sounds}
             onChange={(v) => update({ play_sounds: v })}
@@ -331,7 +334,7 @@ export default function Control({
         </Field>
 
         <Field
-          label="Приглушать звук во время диктовки"
+          icon={Icon.Wave} label="Приглушать звук во время диктовки"
           hint="Возвращать системную громкость после остановки или Esc"
         >
           <Switch
@@ -340,7 +343,7 @@ export default function Control({
           />
         </Field>
 
-        <Field label="Запускать при входе" hint="Автоматически открывать VoxFlow вместе с системой">
+        <Field icon={Icon.Home} label="Запускать при входе" hint="Автоматически открывать VoxFlow вместе с системой">
           <Switch
             checked={settings.autostart}
             onChange={(v) => update({ autostart: v })}
@@ -348,7 +351,7 @@ export default function Control({
         </Field>
 
         <Field
-          label="Автообновления"
+          icon={Icon.Refresh} label="Автообновления"
           hint="Проверять новые версии в GitHub Releases при запуске"
         >
           <Switch
@@ -357,7 +360,7 @@ export default function Control({
           />
         </Field>
 
-        <Field label="Версия" hint={updateStatus || "GitHub Releases"}>
+        <Field icon={Icon.Cube} label="Версия" hint={updateStatus || "GitHub Releases"}>
           <div className="row-flex">
             <button
               className="btn btn-sm"

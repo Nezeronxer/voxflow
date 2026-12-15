@@ -25,7 +25,7 @@ From the repository root:
 cargo fmt --manifest-path voxflow/src-tauri/Cargo.toml --all -- --check
 cargo clippy --locked --manifest-path voxflow/src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --locked --manifest-path voxflow/src-tauri/Cargo.toml --lib
-python3 script/check_versions.py --tag v2.4.12
+python3 script/check_versions.py --tag v3.0.0
 ```
 
 ## Packaging
@@ -151,7 +151,12 @@ Settings button opens the release page: install the new package with `apt`,
 
 - Explicit Russian: GigaAM v3.
 - Explicit English: Parakeet TDT v3 when installed.
-- Auto: GigaAM v3; a phrase Parakeet hears as English goes to Parakeet
-  (Whisper was removed in D-065).
+- Auto uses GigaAM v3 and Parakeet for English.
+- The optional final recognizer uses transcribe.cpp 0.6.0 (requires CMake and a C++ compiler).
+  The fast models still prepare the local preview. Downloadable GGUF entries are pinned
+  to the [Handy catalog](https://github.com/cjpais/Handy/blob/main/src-tauri/src/catalog/catalog.json)
+  and GGML weights to [whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp).
+  File hashes, licenses and revisions are in src/asr-catalog.json. Weights are separate downloads.
+  Select a compatible language explicitly for Canary 1B v2.
 - Cloud STT/rewrite: optional BYOK; local fallback preserves the selected local
   router.

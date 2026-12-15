@@ -23,6 +23,7 @@ import type {
   SecretStatus,
   SecretKind,
 } from "./types";
+import catalog from "./asr-catalog.json";
 import { DEFAULT_SETTINGS } from "./types";
 import type { PermissionKind, PermissionsStatus } from "./permissionsState";
 
@@ -237,9 +238,12 @@ export function listAudioDevices(): Promise<string[]> {
 export function listModels(): Promise<ModelInfo[]> {
   if (!IS_TAURI_RUNTIME) {
     const models: ModelInfo[] = [
-      { name: "gigaam-v3", label: "GigaAM-v3 — быстрый русский", size_mb: 217, installed: true, kind: "gigaam" },
-      { name: "gigaam-v3-fp32", label: "GigaAM-v3 полная - точнее (885 МБ)", size_mb: 885, installed: false, kind: "gigaam" },
-      { name: "parakeet-v3", label: "Parakeet TDT v3 — быстрый English (EN и Авто)", size_mb: 640, installed: true, kind: "parakeet" },
+      { name: "gigaam-v3", label: "GigaAM v3 · быстрая", size_mb: 217, installed: true, kind: "gigaam" },
+      { name: "gigaam-v3-fp32", label: "GigaAM v3 · полная", size_mb: 852, installed: false, kind: "gigaam" },
+      { name: "parakeet-v3", label: "Parakeet TDT v3", size_mb: 640, installed: true, kind: "parakeet" },
+      ...catalog.map(({ name, label, kind, files }) => ({
+        name, label, kind, installed: false, size_mb: Math.ceil(files[0].size_bytes / 1048576),
+      })),
     ];
     return Promise.resolve(
       models.map((model) => {
@@ -248,7 +252,7 @@ export function listModels(): Promise<ModelInfo[]> {
           ...model,
           installed,
           disk_mb: installed ? model.size_mb : null,
-          in_use: installed,
+          in_use: installed && (model.kind === "gigaam" || model.kind === "parakeet" || mockSettings.local_asr_model === model.name),
         };
       }),
     );
@@ -285,9 +289,7 @@ export function deleteModel(name: string): Promise<void> {
     mockInstalledModels.delete(name);
     return Promise.resolve();
   }
-  return safe<void>(async () => {
-    await invoke("delete_model", { name });
-  }, undefined);
+  return invoke<void>("delete_model", { name });
 }
 
 export function toggleDictation(): Promise<void> {

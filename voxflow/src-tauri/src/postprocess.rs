@@ -26,22 +26,12 @@ pub struct Correction {
 
 /// Применить выученные исправления (регистронезависимая замена подстрок).
 pub fn apply_corrections(text: &str, corrections: &[Correction]) -> String {
-    let mut t = text.to_string();
-    let mut ordered: Vec<&Correction> = corrections.iter().collect();
-    ordered.sort_by(|a, b| {
-        let aw = a.wrong.split_whitespace().count();
-        let bw = b.wrong.split_whitespace().count();
-        bw.cmp(&aw)
-            .then_with(|| b.wrong.chars().count().cmp(&a.wrong.chars().count()))
-    });
-    for c in ordered {
-        let from = c.wrong.trim();
-        if from.is_empty() {
-            continue;
-        }
-        t = replace_word_ci(&t, from, &c.right);
-    }
-    t
+    replace_once(
+        text,
+        corrections
+            .iter()
+            .map(|c| (c.wrong.as_str(), c.right.as_str())),
+    )
 }
 
 /// Одно-словные паразиты (сверяются по нижнему регистру, без пунктуации).
@@ -53,8 +43,8 @@ pub fn apply_corrections(text: &str, corrections: &[Correction]) -> String {
 /// EN-часть (Parakeet) так же консервативна: только звуки-хезитации. Намеренно
 /// НЕТ "err" («to err is human»), "hmm"/"well"/"like"/"you know" — легитимные слова.
 const FILLERS_ONE: &[&str] = &[
-    "эм", "эээ", "ээ", "ээм", "мм", "ммм", "мда", "хм", "типа", "um", "uh", "umm", "uhh", "erm",
-    "mhm", "mm-hmm", "hmm",
+    "эм", "эээ", "ээ", "ээм", "мм", "ммм", "мда", "хм", "um", "uh", "umm", "uhh", "erm", "mhm",
+    "mm-hmm", "hmm",
 ];
 /// Контекстные вводные: удаляем только в начале/после пунктуационной паузы,
 /// чтобы не ломать смысл ("это значит", "вот это").
@@ -70,8 +60,8 @@ const FILLERS_CONTEXTUAL: &[&str] = &["ну", "вот", "короче"];
 const FILLERS_MULTI: &[&str] = &[
     "как бы",
     "в общем",
-    "в общем-то",
     "это самое",
+    "в общем-то",
     "так сказать",
     "то есть как бы",
     "ну типа",
@@ -83,25 +73,10 @@ const FILLERS_MULTI: &[&str] = &[
 /// паразит: «как бы то ни было», «в общем виде», «короче говоря», «типа того».
 /// Без этой проверки подстрочная зачистка ломала нормальную речь.
 const FILLER_DEPENDENTS: &[(&str, &[&str])] = &[
-    ("как бы", &["то", "там", "не", "ни"]),
     (
-        "в общем",
-        &["виде", "случае", "плане", "смысле", "итоге", "и"],
-    ),
-    (
-        "это самое",
+        "как бы",
         &[
-            "главное",
-            "важное",
-            "интересное",
-            "сложное",
-            "трудное",
-            "лучшее",
-            "худшее",
-            "дело",
-            "место",
-            "время",
-            "слово",
+            "то", "там", "не", "ни", "мне", "нам", "ему", "ей", "им", "тебе", "вам",
         ],
     ),
     ("короче", &["говоря"]),
@@ -150,7 +125,11 @@ pub fn process(text: &str, s: &Settings, dict: &[Dict], snippets: &[Snippet]) ->
     // 4) Словарь: longest match wins, а подставленный текст не проходит через
     // следующие правила повторно. Иначе `wispr flow -> Wispr Flow` мог затем
     // превратиться правилом `wispr -> X` в `X Flow`.
-    t = apply_dictionary_once(&t, dict);
+    t = replace_once(
+        &t,
+        dict.iter()
+            .map(|d| (d.term.as_str(), d.replacement.as_str())),
+    );
 
     // 5) ASR иногда вставляет произвольные переносы строк по сегментам/паузам.
     // Для диктовки это не смысловая разметка: случайный "\n" не должен превращать
@@ -176,6 +155,10 @@ const BRANDS: &[(&str, &str)] = &[
     ("ютуб", "YouTube"),
     ("телеграм", "Telegram"),
     ("дискорд", "Discord"),
+    ("дискорт", "Discord"),
+    ("воксфлоу", "VoxFlow"),
+    ("файрфокс", "Firefox"),
+    ("макос", "macOS"),
     ("гугл", "Google"),
     ("впн", "VPN"),
     ("айфон", "iPhone"),
@@ -202,6 +185,9 @@ const BRAND_ENDINGS: &[&str] = &[
 
 fn brand_for(word: &str) -> Option<&'static str> {
     let w = word.to_lowercase().replace('ё', "е");
+    if matches!(w.as_str(), "makos" | "macos") {
+        return Some("macOS");
+    }
     BRANDS.iter().find_map(|(stem, brand)| {
         let rest = w.strip_prefix(stem)?;
         // «фигм» без окончания - не слово.
@@ -228,17 +214,15 @@ fn latinize_brands(text: &str) -> String {
     out
 }
 
-fn apply_dictionary_once(text: &str, dict: &[Dict]) -> String {
-    let mut ordered = dict
-        .iter()
-        .filter(|entry| !entry.term.trim().is_empty())
+fn replace_once<'a>(text: &str, rules: impl Iterator<Item = (&'a str, &'a str)>) -> String {
+    let mut ordered = rules
+        .filter(|(term, _)| !term.trim().is_empty())
         .collect::<Vec<_>>();
-    ordered.sort_by(|a, b| {
-        b.term
-            .split_whitespace()
+    ordered.sort_by(|(a, _), (b, _)| {
+        b.split_whitespace()
             .count()
-            .cmp(&a.term.split_whitespace().count())
-            .then_with(|| b.term.chars().count().cmp(&a.term.chars().count()))
+            .cmp(&a.split_whitespace().count())
+            .then_with(|| b.chars().count().cmp(&a.chars().count()))
     });
     if ordered.is_empty() {
         return text.to_string();
@@ -248,9 +232,9 @@ fn apply_dictionary_once(text: &str, dict: &[Dict]) -> String {
     // the original hypothesis. Markers are selected outside the source,
     // terms, and replacements, so restoring them cannot rewrite user content.
     let mut reserved = text.chars().collect::<HashSet<_>>();
-    for entry in &ordered {
-        reserved.extend(entry.term.chars());
-        reserved.extend(entry.replacement.chars());
+    for (term, replacement) in &ordered {
+        reserved.extend(term.chars());
+        reserved.extend(replacement.chars());
     }
     let markers = (0xE000..=0xF8FF)
         .chain(0xF0000..=0xFFFFD)
@@ -265,9 +249,9 @@ fn apply_dictionary_once(text: &str, dict: &[Dict]) -> String {
 
     let mut out = text.to_string();
     let mut restorations = Vec::with_capacity(ordered.len());
-    for (entry, marker) in ordered.into_iter().zip(markers) {
-        let term = entry.term.trim();
-        let replacement = entry.replacement.trim();
+    for ((term, replacement), marker) in ordered.into_iter().zip(markers) {
+        let term = term.trim();
+        let replacement = replacement.trim();
         let replacement = if replacement.is_empty() {
             term.to_string()
         } else {
@@ -291,7 +275,8 @@ pub fn is_disposable_word(word: &str) -> bool {
         .trim_matches(|c: char| !c.is_alphanumeric() && !DASH_CHARS.contains(c))
         .trim_matches(|c: char| !c.is_alphanumeric())
         .to_lowercase();
-    FILLERS_ONE.contains(&bare.as_str())
+    bare == "типа"
+        || FILLERS_ONE.contains(&bare.as_str())
         || FILLERS_CONTEXTUAL.contains(&bare.as_str())
         || is_hesitation(&bare)
         || SELF_CORRECTION_MARKERS.iter().any(|(marker, kind)| {
@@ -347,6 +332,7 @@ fn remove_fillers_line(text: &str) -> String {
             )
         })
         .collect::<Vec<_>>();
+    // Без запятой «в общем чате» и «это самое быстрое решение» несут смысл.
     let mut multi_filtered = Vec::with_capacity(source_words.len());
     let mut index = 0usize;
     while index < source_words.len() {
@@ -356,6 +342,8 @@ fn remove_fillers_line(text: &str) -> String {
                 !phrase.is_empty()
                     && index + phrase.len() <= normalized_words.len()
                     && normalized_words[index..index + phrase.len()] == phrase[..]
+                    && (!matches!(*name, "в общем" | "это самое")
+                        || source_words[index + phrase.len() - 1].ends_with(','))
                     && !filler_has_dependent(
                         name,
                         normalized_words
@@ -392,7 +380,9 @@ fn remove_fillers_line(text: &str) -> String {
             let contextual = FILLERS_CONTEXTUAL.contains(&bare.as_str())
                 && (i == 0 || words[i - 1].ends_with(|c: char| ",.!?…:;".contains(c)))
                 && (bare != "короче" || w.ends_with(','));
-            let single = FILLERS_ONE.contains(&bare.as_str()) || contextual;
+            let single = FILLERS_ONE.contains(&bare.as_str())
+                || contextual
+                || (bare == "типа" && w.ends_with(',') && (i == 0 || words[i - 1].ends_with(',')));
             if (single && !dependent) || is_hesitation(&bare) {
                 None
             } else {
@@ -2059,6 +2049,12 @@ mod filler_tests {
             "короче говоря я устал",
             "это самое главное в проекте",
             "сделай что-то типа того",
+            "файл этого типа",
+            "файлы этого типа, включая архивы",
+            "ошибка типа данных",
+            "в общем чате",
+            "это самое быстрое решение",
+            "как бы мне это исправить",
         ] {
             assert_eq!(
                 process(phrase, &s, &[], &[]),
@@ -2066,6 +2062,11 @@ mod filler_tests {
                 "устойчивый оборот срезан как паразит: {phrase}"
             );
         }
+        assert_eq!(
+            process("типа, завтра встреча", &s, &[], &[]),
+            "завтра встреча"
+        );
+        assert_eq!(process("в общем, продолжим", &s, &[], &[]), "продолжим");
         // Настоящие паразиты по-прежнему удаляются.
         assert_eq!(process("ну короче я пошёл", &s, &[], &[]), "я пошёл");
         assert_eq!(
@@ -2393,6 +2394,21 @@ mod filler_tests {
     }
 
     #[test]
+    fn learned_corrections_do_not_rewrite_each_other() {
+        let rules = [
+            Correction {
+                wrong: "замок".into(),
+                right: "ключ".into(),
+            },
+            Correction {
+                wrong: "ключ".into(),
+                right: "код".into(),
+            },
+        ];
+        assert_eq!(apply_corrections("замок и ключ", &rules), "ключ и код");
+    }
+
+    #[test]
     fn learned_phrase_corrections_win_before_single_words() {
         let corrections = vec![
             Correction {
@@ -2476,6 +2492,10 @@ mod filler_tests {
         assert_eq!(
             process("Ютуб и Телеграме через ВПН, макбука нет", &s, &[], &[]),
             "YouTube и Telegram через VPN, MacBook нет"
+        );
+        assert_eq!(
+            process("Дискорт на Makos, воксфлоу и Файрфокс", &s, &[], &[]),
+            "Discord на macOS, VoxFlow и Firefox"
         );
         assert_eq!(latinize_brands("Айфоне. В фигме"), "iPhone. В Figma");
         // Русские слова с той же основой не трогаем.

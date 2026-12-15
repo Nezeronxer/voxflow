@@ -9,8 +9,8 @@ import {
   revealPath,
   openExternalUrl,
 } from "../api";
-import { PageHead, Field, Icon } from "../ui";
-import { deleteConfirmText, isUnused, modelSizeText } from "../modelsState";
+import { PageHead, Field, Icon, Select } from "../ui";
+import { deleteConfirmText, modelLanguage, modelSizeText } from "../modelsState";
 import type {
   Settings,
   ModelInfo,
@@ -36,7 +36,7 @@ type SpeedSample = { received: number; t: number; ema: number };
 // «12 МБ/с» — десятичные мегабайты, одна цифра после запятой на малых скоростях.
 function fmtSpeed(bps: number): string {
   const mbps = bps / 1_000_000;
-  return `${mbps >= 10 ? Math.round(mbps) : mbps.toFixed(1)} МБ/с`;
+  return `${mbps >= 10 ? Math.round(mbps) : mbps.toFixed(1).replace(".", ",")} МБ/с`;
 }
 
 // «осталось 0:18» — минуты:секунды.
@@ -97,7 +97,11 @@ function cleanLabel(label: string): string {
 
 const KIND_NOTE: Record<string, string> = {
   gigaam: "Русский",
-  parakeet: "English",
+  parakeet: "Английский",
+  ru: "Русский",
+  en: "Английский",
+  bilingual: "Русский и английский",
+  manual: "Русский или английский · язык вручную",
 };
 
 // Строка модели: название, язык и размер, справа — действие по состоянию:
@@ -105,11 +109,15 @@ const KIND_NOTE: Record<string, string> = {
 function ModelRow({
   model,
   prog,
+  selected,
+  onSelect,
   onDownload,
   onDelete,
 }: {
   model: ModelInfo;
   prog?: Progress;
+  selected: boolean;
+  onSelect?: () => void;
   onDownload: (name: string) => void;
   onDelete: (name: string) => Promise<void>;
 }) {
@@ -122,7 +130,7 @@ function ModelRow({
       <div className="model-info">
         <div className="model-name">
           {cleanLabel(model.label || model.name)}
-          {isUnused(model) && <span className="badge">Не используется</span>}
+          {selected && <span className="badge">Выбрана</span>}
         </div>
         <div className="model-size">
           {KIND_NOTE[model.kind ?? ""] ?? ""} · {modelSizeText(model)}
@@ -159,8 +167,9 @@ function ModelRow({
             Отмена
           </button>
         </div>
-      ) : model.installed ? (
+      ) : model.installed && selected ? null : model.installed ? (
         <div className="row-flex">
+          {onSelect && <button className="btn btn-sm" onClick={onSelect} aria-label={`Выбрать ${model.label}`}>Выбрать</button>}
           <button
             className="btn btn-sm btn-ghost"
             onClick={() => setConfirming(true)}
@@ -191,6 +200,8 @@ export default function Models({
 }) {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [progress, setProgress] = useState<Record<string, Progress>>({});
+  const [filter, setFilter] = useState("all");
+  const [error, setError] = useState("");
   const [dir, setDir] = useState("");
   const speedRef = useRef<Record<string, SpeedSample>>({});
 
@@ -279,22 +290,32 @@ export default function Models({
 
   async function onDelete(name: string) {
     try {
+      setError("");
       await deleteModel(name);
+    } catch (e) {
+      setError(String(e));
     } finally {
       await refresh();
     }
   }
 
-  const visible = models;
-  // Наверху — то, что уже на диске или качается; остальное свёрнуто.
-  const inUse = visible.filter((m) => m.installed || progress[m.name]);
-  const others = visible.filter((m) => !m.installed && !progress[m.name]);
-
+  const base = models.filter((m) => m.kind === "gigaam" || m.kind === "parakeet");
+  const choices = models.filter((m) => !base.includes(m));
+  const local = settings.stt_provider === "local" && !settings.cloud_asr;
+  const selected = choices.find((m) => m.name === settings.local_asr_model);
+  const visible = choices.filter((m) => filter === "all" ||
+    (filter === "installed" ? m.installed : [filter, "manual", "bilingual"].includes(m.kind ?? "")));
+  const choose = (m?: ModelInfo) => {
+    const language = m ? modelLanguage(m.kind, settings.language) : settings.language;
+    update({ local_asr_model: m?.name ?? "", language, stt_provider: "local", cloud_asr: false });
+  };
   const row = (m: ModelInfo) => (
     <ModelRow
       key={m.name}
       model={m}
       prog={progress[m.name]}
+      selected={local && selected === m && m.installed}
+      onSelect={base.includes(m) ? undefined : () => choose(m)}
       onDownload={onDownload}
       onDelete={onDelete}
     />
@@ -303,32 +324,32 @@ export default function Models({
   const main = (
     <div className="card">
       <div className="card-head">
-        <div className="card-title">Модели на устройстве</div>
+        <div className="card-title">{!local ? "Распознавание в облаке" : selected?.label ?? "Автоматический выбор"}</div>
         <div className="sub">
-          {settings.stt_provider !== "local"
-            ? "Сейчас распознаёт облако — модели нужны для офлайна и живого текста в плашке."
-            : "Работают без интернета. Русский — GigaAM, English — Parakeet, «Авто» — обе."}
+          {!local ? "Выбор модели переключит распознавание на устройство." :
+            selected ? "Черновик готовят быстрые модели. Выбранная модель распознаёт итог." :
+            "Русскую речь распознаёт GigaAM, английскую — Parakeet."}
         </div>
+        {(!local || selected) && <button className="link-btn" onClick={() => choose()}>Включить автоматический выбор</button>}
       </div>
-
-      {models.length > 0 && inUse.length === 0 && (
-        <div className="toast toast-warning" role="alert">
-          <span className="toast-msg">Скачайте хотя бы одну модель, чтобы начать диктовку.</span>
-        </div>
-      )}
-
-      {models.length === 0 ? (
-        <div className="empty">Список моделей загружается…</div>
-      ) : (
-        inUse.map(row)
-      )}
-
-      {others.length > 0 && (
-        <details className="model-more">
-          <summary>Другие модели ({others.length})</summary>
-          {others.map(row)}
-        </details>
-      )}
+      {error && <div role="alert" className="model-error">{error}</div>}
+      {selected && !selected.installed && <div role="alert">Скачайте выбранную модель заново или включите автоматический выбор.</div>}
+      <Field label="Язык диктовки">
+        <Select value={settings.language} onChange={(language) => update({ language })}
+          options={[{value:"auto", label:"Определять автоматически"}, {value:"ru", label:"Русский"}, {value:"en", label:"Английский"}]} />
+      </Field>
+      <Field label="Каталог" hint="У одноязычных моделей язык меняется при выборе.">
+        <Select value={filter} onChange={setFilter} options={[
+          {value:"all", label:"Все модели"}, {value:"ru", label:"Русский"}, {value:"en", label:"Английский"},
+          {value:"installed", label:"Скачанные"},
+        ]} />
+      </Field>
+      {models.length === 0 ? <div className="empty">Список моделей загружается…</div> :
+        visible.length ? visible.map(row) : <div className="empty">Нет подходящих моделей</div>}
+      <details className="model-more" open={base.every((m) => !m.installed)}>
+        <summary>Быстрые модели для черновика и автовыбора</summary>
+        {base.map(row)}
+      </details>
 
       {/* Где лежат файлы: без этого путь к моделям выясняется только из логов. */}
       <div className="model-footer">

@@ -2,6 +2,7 @@
 
 mod app_context;
 mod audio;
+mod catalog_asr;
 mod cloud_stt;
 mod commands;
 mod db;

@@ -137,3 +137,16 @@ test("the inserted final stays readable without changing automatic insertion", (
   assert.equal(previewState.finalPreviewHoldMs("а".repeat(160)), 10000);
   assert.equal(previewState.finalPreviewHoldMs("а".repeat(2000)), 20000);
 });
+
+test("капсула принимает только готовый текст черновика, начиная с первого слова", () => {
+  const show = (payload) => previewState.resolveOverlayPreviewEvent("recording", 12, -1, payload);
+  const raw = { seq: 12, committed: "ну", volatile: "гит хаб", text: "ну гит хаб" };
+  for (const event of [raw, { ...raw, processed: false }, { ...raw, settled: true },
+    { ...raw, processed: true, text: "" }, { ...raw, processed: true, text: undefined }]) {
+    assert.equal(show(event).preview, null);
+  }
+  assert.equal(show({ ...raw, seq: 13 }).currentSeq, 12);
+  assert.equal(show({ ...raw, processed: true, text: "GitHub, привет!" }).preview.text, "GitHub, привет!");
+  assert.equal(previewState.resolveOverlayPreviewEvent("idle", 12, -1,
+    { ...raw, processed: true }).preview, null);
+});

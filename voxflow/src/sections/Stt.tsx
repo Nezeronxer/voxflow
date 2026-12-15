@@ -81,9 +81,9 @@ const STT_PRESETS: SttPreset[] = [
 
 // Языки распознавания (D-065): «Авто» — GigaAM, английскую фразу берёт Parakeet.
 const LANGUAGE_OPTIONS = [
-  { value: "auto", label: "Русский + English (авто)" },
+  { value: "auto", label: "Русский и английский (авто)" },
   { value: "ru", label: "Русский" },
-  { value: "en", label: "English" },
+  { value: "en", label: "Английский" },
 ];
 
 /**
@@ -150,8 +150,8 @@ export default function Stt({
       </div>
 
       <Field
-        label="Язык"
-        hint="«Авто» - русский и английский, в том числе вперемешку. Русский и English по отдельности работают быстрее."
+        icon={Icon.Book} label="Язык"
+        hint="Если модель не поддерживает новый язык, включится автоматический выбор."
       >
         <Select
           value={settings.language}
@@ -161,7 +161,7 @@ export default function Stt({
       </Field>
 
       <Field
-        label="Где распознавать"
+        icon={Icon.Wave} label="Где распознавать"
         hint={
           isLocal
             ? "Звук не покидает компьютер. Модели — в разделе «Модели распознавания»."
@@ -191,8 +191,8 @@ export default function Stt({
       </Field>
 
       <Field
-        label="Выгружать модели в простое"
-        hint="Освобождает память, если долго не диктуешь: модели распознавания и нейросеть на устройстве (встроенная или Ollama). Первая фраза после перерыва обработается на пару секунд дольше"
+        icon={Icon.Cube} label="Выгружать модели в простое"
+        hint="После перерыва первая фраза может занять больше времени."
       >
         <Switch
           checked={settings.asr_unload_idle}
@@ -202,23 +202,17 @@ export default function Stt({
 
       {settings.asr_unload_idle && (
         <Field
-          label="Выгружать через, мин"
-          hint="Сколько минут без диктовки держать модели в памяти"
+          icon={Icon.Clock} label="Время до выгрузки"
+          hint="Стрелки меняют время на одну минуту."
         >
-          <input
-            type="number"
-            min={1}
-            max={1440}
-            value={settings.asr_unload_after_min}
-            onChange={(e) => {
-              const n = parseInt(e.currentTarget.value, 10);
-              update({
-                asr_unload_after_min: Number.isFinite(n)
-                  ? Math.min(1440, Math.max(1, n))
-                  : 10,
-              });
-            }}
-          />
+          <div className="overlay-scale-control">
+            <input type="range" min={1} max={1440} step={1}
+              aria-label="Выгружать через" aria-valuetext={`${settings.asr_unload_after_min} мин`}
+              style={{ backgroundSize: `${(settings.asr_unload_after_min - 1) * 100 / 1439}% 4px, 100% 4px` }}
+              value={settings.asr_unload_after_min}
+              onChange={(e) => update({ asr_unload_after_min: e.currentTarget.valueAsNumber })} />
+            <output>{settings.asr_unload_after_min} мин</output>
+          </div>
         </Field>
       )}
 

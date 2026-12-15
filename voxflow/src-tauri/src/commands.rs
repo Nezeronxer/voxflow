@@ -144,7 +144,9 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, mut settings: Setti
     // Смену языка фиксируем при подмене снимка в памяти — по ней ниже греем движок.
     let lang_changed = {
         let mut cur = state.settings.lock();
-        let changed = cur.language != settings.language;
+        let changed = cur.language != settings.language
+            || cur.local_asr_model != settings.local_asr_model
+            || cur.threads != settings.threads;
         *cur = settings.clone();
         changed
     };
@@ -284,6 +286,9 @@ pub fn cancel_model_download(name: String) {
 
 #[tauri::command]
 pub fn delete_model(state: State<AppState>, name: String) -> R<()> {
+    if state.settings.lock().local_asr_model == name {
+        return Err("Перед удалением выберите другую модель или автоматический режим".into());
+    }
     models::delete(&name).map_err(err)?;
     // Удалённая с диска модель уходит и из памяти, как только диктовка её отпустит.
     if let Err(e) =

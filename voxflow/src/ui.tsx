@@ -98,19 +98,24 @@ export function Switch({
 
 /* ---------- Labelled settings row ---------- */
 export function Field({
+  icon: RowIcon,
   label,
   hint,
   children,
 }: {
   label: string;
+  icon?: (props: IconProps) => ReactNode;
   hint?: string;
   children: ReactNode;
 }) {
   return (
     <div className="field">
-      <div>
+      <div className={RowIcon ? "field-heading" : undefined}>
+        {RowIcon && <span aria-hidden="true"><RowIcon className="ico" /></span>}
+        <div>
         <div className="field-label">{label}</div>
         {hint && <div className="field-hint">{hint}</div>}
+        </div>
       </div>
       <div className="field-control">{children}</div>
     </div>
@@ -154,13 +159,13 @@ export const HOTKEY_FIELD_HINT = IS_APPLE_PLATFORM
   : "Назначается одна физическая клавиша. Для удержания лучше Ctrl, Alt или F-клавиши.";
 
 export const HOTKEY_LABELS: Record<string, string> = {
-  ControlLeft: IS_APPLE_PLATFORM ? "Left Control" : "Left Ctrl",
-  ControlRight: IS_APPLE_PLATFORM ? "Right Control" : "Right Ctrl",
-  ShiftLeft: "Left Shift", ShiftRight: "Right Shift",
-  AltLeft: IS_APPLE_PLATFORM ? "Left Option" : "Left Alt",
-  AltRight: IS_APPLE_PLATFORM ? "Right Option" : "Right Alt",
-  MetaLeft: IS_APPLE_PLATFORM ? "Left Cmd" : "Left Win",
-  MetaRight: IS_APPLE_PLATFORM ? "Right Cmd" : "Right Win",
+  ControlLeft: IS_APPLE_PLATFORM ? "Левый Control" : "Левый Ctrl",
+  ControlRight: IS_APPLE_PLATFORM ? "Правый Control" : "Правый Ctrl",
+  ShiftLeft: "Левый Shift", ShiftRight: "Правый Shift",
+  AltLeft: IS_APPLE_PLATFORM ? "Левый Option" : "Левый Alt",
+  AltRight: IS_APPLE_PLATFORM ? "Правый Option" : "Правый Alt",
+  MetaLeft: IS_APPLE_PLATFORM ? "Левый Cmd" : "Левый Win",
+  MetaRight: IS_APPLE_PLATFORM ? "Правый Cmd" : "Правый Win",
   Fn: "Fn / 🌐",
   CapsLock: "Caps Lock", Insert: "Insert", ScrollLock: "Scroll Lock",
   Pause: "Pause", PrintScreen: "Print Screen", NumLock: "Num Lock",
@@ -359,13 +364,13 @@ export function HotkeyCapture({
       <button
         ref={ref}
         type="button"
-        className={`input-mono hotkey-btn${capturing ? " capturing" : ""}`}
+        className={`hotkey-btn${capturing ? " capturing" : ""}`}
         onClick={() => beginCapture()}
         onKeyDown={onKeyDown}
         onBlur={() => setCapturing(false)}
-        aria-label="Назначить горячую клавишу"
+        aria-label={`Назначить горячую клавишу, сейчас ${prettyHotkey(value)}`}
       >
-        {saving ? "Сохраняю…" : capturing ? "Нажмите любую клавишу…" : prettyHotkey(value)}
+        {saving ? "Сохраняю…" : capturing ? "Нажмите клавишу…" : <><kbd>{prettyHotkey(value)}</kbd><span>Изменить</span></>}
       </button>
       {/* Fn нажатием не поймать: вебвью не отдаёт для неё keydown/keyup —
           событие живёт только в системном слое. Назначаем кнопкой. */}
@@ -509,6 +514,18 @@ export function SectionShell({
 type IconProps = { className?: string };
 
 export const Icon = {
+  Keyboard: (p: IconProps) => (
+    <svg className={p.className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="2" y="5" width="20" height="14" rx="3" /><path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8" /></svg>
+  ),
+  Theme: (p: IconProps) => (
+    <svg className={p.className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" /></svg>
+  ),
+  Speaker: (p: IconProps) => (
+    <svg className={p.className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 6q6 6 0 12" /></svg>
+  ),
+  Capsule: (p: IconProps) => (
+    <svg className={p.className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="1.5" y="6" width="21" height="12" rx="6" /><path d="M9 11v2m3-4v6m3-4v2" /></svg>
+  ),
   Home: (p: IconProps) => (
     <svg className={p.className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9.5 12 3l9 6.5" /><path d="M5 10v10h14V10" /></svg>
   ),

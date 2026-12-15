@@ -6,7 +6,7 @@
 import type { ModelInfo } from "./types";
 
 export function fmtSize(mb: number): string {
-  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} ГБ`;
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1).replace(".", ",")} ГБ`;
   return `${mb} МБ`;
 }
 
@@ -36,4 +36,11 @@ export function deleteConfirmText(m: ModelInfo): string {
     parts.push("Сама полная модель больше не скачается - вернуть её можно кнопкой «Скачать».");
   }
   return parts.join(" ");
+}
+
+// Базовые ONNX-модели остаются быстрым черновиком при любом выборе финала.
+export function modelLanguage(kind: string | undefined, current: string): string {
+  if (kind === "en" || kind === "ru") return kind;
+  if (current === "en" || current === "ru") return current;
+  return kind === "manual" ? "ru" : "auto";
 }

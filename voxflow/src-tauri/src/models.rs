@@ -1,6 +1,6 @@
 //! Каталог и загрузка моделей с HuggingFace в %LOCALAPPDATA%\VoxFlow\models:
 //! GigaAM-v3 (набор ONNX-файлов в models/gigaam/) и Parakeet TDT v3
-//! (models/parakeet/). Whisper убран (D-065).
+//! (models/parakeet/), а также отдельные GGUF и GGML из asr-catalog.json.
 //!
 //! Качаем системным `curl` (HTTPS через SChannel на Windows) — без тяжёлого
 //! HTTP-стека и без C-сборок TLS. Прогресс — поллингом размера .part-файла.
@@ -20,8 +20,7 @@ pub struct ModelInfo {
     pub label: String,
     pub size_mb: u32,
     pub installed: bool,
-    /// "gigaam"/"parakeet" — каталог ONNX-файлов.
-    /// Зеркалится в types.ts (ModelInfo.kind) — фронт по нему рисует hero-карточку.
+    /// gigaam/parakeet для встроенного маршрута, иначе языки модели из каталога.
     pub kind: String,
     /// Сколько модель занимает на диске сейчас (МБ, по настоящим файлам);
     /// `None` - не скачана.
@@ -57,7 +56,7 @@ pub(crate) fn disk_mb(paths: &[std::path::PathBuf]) -> Option<u64> {
 /// Файлы модели на диске - то, что освобождает `delete`.
 fn model_paths(name: &str) -> Vec<std::path::PathBuf> {
     find_dir_model(name)
-        .map(|m| vec![(m.dir)()])
+        .map(|m| vec![m.dir()])
         .unwrap_or_default()
 }
 
@@ -67,13 +66,7 @@ pub const GIGAAM_NAME: &str = "gigaam-v3";
 pub const GIGAAM_FP32_NAME: &str = "gigaam-v3-fp32";
 /// Имя каталожного пункта Parakeet TDT v3 (набор из 4 файлов в models/parakeet/).
 pub const PARAKEET_NAME: &str = "parakeet-v3";
-/// Единственный рекомендованный Whisper-пресет: multilingual, пригоден для RU/EN
-/// и смешанной речи, но не требует 1.6–3.1 ГБ на диске.
-static GIGAAM_DOWNLOADING: AtomicBool = AtomicBool::new(false);
-static GIGAAM_FP32_DOWNLOADING: AtomicBool = AtomicBool::new(false);
-static PARAKEET_DOWNLOADING: AtomicBool = AtomicBool::new(false);
-
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Deserialize)]
 struct Artifact {
     name: &'static str,
     size_bytes: u64,
@@ -149,54 +142,86 @@ const PARAKEET_ARTIFACTS: &[Artifact] = &[
     },
 ];
 
-/// Многофайловая ONNX-модель: каталог в models/<dir> вместо одиночного .bin.
-/// Механизм скачивания/докачки/удаления общий (run_download_dir), записи
-/// различаются только данными.
+#[derive(serde::Deserialize)]
 struct DirModel {
     name: &'static str,
     label: &'static str,
-    /// Суммарный размер файлов для каталога (как видит пользователь).
-    size_mb: u32,
     kind: &'static str,
     base_url: &'static str,
-    files: &'static [Artifact],
-    dir: fn() -> std::path::PathBuf,
-    downloading: &'static AtomicBool,
+    files: Vec<Artifact>,
+    #[serde(skip)]
+    folder: Option<&'static str>,
+    #[serde(skip)]
+    downloading: AtomicBool,
 }
 
-const DIR_MODELS: &[DirModel] = &[
+impl DirModel {
+    fn dir(&self) -> std::path::PathBuf {
+        crate::paths::models_dir().join(self.folder.unwrap_or(self.name))
+    }
+
+    fn size_mb(&self) -> u32 {
+        self.files
+            .iter()
+            .map(|f| f.size_bytes)
+            .sum::<u64>()
+            .div_ceil(1_048_576) as u32
+    }
+}
+
+static DIR_MODELS: std::sync::LazyLock<Vec<DirModel>> = std::sync::LazyLock::new(|| {
+    let mut models = vec![
     // GigaAM — первой ONNX-записью: фронт рисует hero именно по порядку каталога.
     DirModel {
         name: GIGAAM_NAME,
-        label: "GigaAM-v3 — быстрый русский",
-        size_mb: 217,
+        label: "GigaAM v3 · быстрая",
         kind: "gigaam",
         base_url: "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/322c3b29492673eb7d0b434bfa9dfb8653e34d02/",
-        files: GIGAAM_ARTIFACTS,
-        dir: gigaam_dir,
-        downloading: &GIGAAM_DOWNLOADING,
+        files: GIGAAM_ARTIFACTS.to_vec(),
+        folder: Some(crate::gigaam::GIGAAM_DIR),
+        downloading: AtomicBool::new(false),
     },
     DirModel {
         name: GIGAAM_FP32_NAME,
-        label: "GigaAM-v3 полная - точнее (885 МБ)",
-        size_mb: 885,
+        label: "GigaAM v3 · полная",
         kind: "gigaam",
         base_url: "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/322c3b29492673eb7d0b434bfa9dfb8653e34d02/",
-        files: GIGAAM_FP32_ARTIFACTS,
-        dir: gigaam_fp32_dir,
-        downloading: &GIGAAM_FP32_DOWNLOADING,
+        files: GIGAAM_FP32_ARTIFACTS.to_vec(),
+        folder: Some(crate::gigaam::GIGAAM_FP32_DIR),
+        downloading: AtomicBool::new(false),
     },
     DirModel {
         name: PARAKEET_NAME,
-        label: "Parakeet TDT v3 — быстрый English (EN и Авто)",
-        size_mb: 640,
+        label: "Parakeet TDT v3",
         kind: "parakeet",
         base_url: "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce/",
-        files: PARAKEET_ARTIFACTS,
-        dir: crate::paths::parakeet_dir,
-        downloading: &PARAKEET_DOWNLOADING,
+        files: PARAKEET_ARTIFACTS.to_vec(),
+        folder: Some(crate::parakeet::PARAKEET_DIR),
+        downloading: AtomicBool::new(false),
     },
-];
+    ];
+    let extra: Vec<DirModel> = serde_json::from_str(include_str!("../../src/asr-catalog.json"))
+        .expect("встроенный каталог распознавания");
+    models.extend(extra);
+    models
+});
+
+pub fn selected_label(name: &str, lang: &str) -> Option<&'static str> {
+    let m = find_dir_model(name)?;
+    match m.kind {
+        "bilingual" if matches!(lang, "ru" | "en" | "auto") => Some(m.label),
+        "manual" if matches!(lang, "ru" | "en") => Some(m.label),
+        "en" | "ru" if m.kind == lang => Some(m.label),
+        _ => None,
+    }
+}
+
+pub fn selected_file(name: &str, lang: &str) -> Result<std::path::PathBuf> {
+    selected_label(name, lang).ok_or_else(|| anyhow!("Модель не поддерживает выбранный язык"))?;
+    verify_dir_model(name)?;
+    let m = find_dir_model(name).unwrap();
+    Ok(m.dir().join(m.files[0].name))
+}
 
 fn find_dir_model(name: &str) -> Option<&'static DirModel> {
     DIR_MODELS.iter().find(|m| m.name == name)
@@ -229,7 +254,15 @@ pub fn list() -> Vec<ModelInfo> {
     };
     DIR_MODELS
         .iter()
-        .map(|m| info(m.name, m.label, m.size_mb, dir_model_ready(m.name), m.kind))
+        .map(|m| {
+            info(
+                m.name,
+                m.label,
+                m.size_mb(),
+                dir_model_ready(m.name),
+                m.kind,
+            )
+        })
         .collect()
 }
 
@@ -356,7 +389,7 @@ pub fn dir_model_ready(name: &str) -> bool {
     let Some(model) = find_dir_model(name) else {
         return false;
     };
-    let dir = (model.dir)();
+    let dir = model.dir();
     model
         .files
         .iter()
@@ -430,8 +463,8 @@ fn parakeet_opt_out_path() -> std::path::PathBuf {
 
 pub fn verify_dir_model(name: &str) -> Result<()> {
     let model = find_dir_model(name).ok_or_else(|| anyhow!("Неизвестная модель: {name}"))?;
-    let dir = (model.dir)();
-    for artifact in model.files {
+    let dir = model.dir();
+    for artifact in &model.files {
         verify_artifact(&dir.join(artifact.name), *artifact)?;
     }
     Ok(())
@@ -448,7 +481,7 @@ pub fn delete(name: &str) -> Result<()> {
         if name == PARAKEET_NAME {
             let _ = std::fs::write(parakeet_opt_out_path(), b"");
         }
-        let dir = (m.dir)();
+        let dir = m.dir();
         if dir.exists() {
             std::fs::remove_dir_all(dir)?;
         }
@@ -502,39 +535,11 @@ pub(crate) fn plan_local_models(language: &str, installed: &InstalledModels) -> 
     }
 }
 
-/// Файлы от Whisper (до 2.5.0) в папке моделей: веса `ggml-*.bin`, их
-/// `.part`/`.sha256` и метка `whisper.skip`. Только эти имена - чужое не трогаем.
-fn is_legacy_whisper_file(name: &str) -> bool {
-    name == "whisper.skip"
-        || (name.starts_with("ggml-")
-            && [".bin", ".part", ".bin.sha256"]
-                .iter()
-                .any(|ext| name.ends_with(ext)))
-}
-
-/// Удалить остатки Whisper (D-065): гигабайты весов больше ничего не делают.
-fn remove_legacy_whisper_files() {
-    let Ok(rd) = std::fs::read_dir(crate::paths::models_dir()) else {
-        return;
-    };
-    for entry in rd.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        if entry.file_type().is_ok_and(|t| t.is_file()) && is_legacy_whisper_file(name) {
-            match std::fs::remove_file(entry.path()) {
-                Ok(()) => log::info!("удалён старый файл Whisper: {name}"),
-                Err(e) => log::warn!("не удалил старый файл Whisper {name}: {e}"),
-            }
-        }
-    }
-}
-
 pub fn ensure_default_models(app: AppHandle, settings: &crate::settings::Settings) {
     let settings = settings.clone();
     // Проверка legacy-файла может включать однократный SHA больших весов, поэтому
     // не блокируем setup/UI. Успешная проверка пишет marker и следующие старты быстры.
     std::thread::spawn(move || {
-        remove_legacy_whisper_files();
         let installed = InstalledModels {
             gigaam_fp32: verify_dir_model(GIGAAM_FP32_NAME).is_ok(),
             gigaam_int8: verify_dir_model(GIGAAM_NAME).is_ok(),
@@ -551,7 +556,7 @@ pub fn ensure_default_models(app: AppHandle, settings: &crate::settings::Setting
         }
         // Полная GigaAM - в фоне и после int8: пока она не готова, работает int8.
         if plan.download_fp32 {
-            while GIGAAM_DOWNLOADING.load(Ordering::SeqCst) {
+            while DIR_MODELS[0].downloading.load(Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_secs(2));
             }
             if let Err(e) = start_download(app, GIGAAM_FP32_NAME.to_string(), proxy) {
@@ -752,12 +757,12 @@ fn download_artifact<R: tauri::Runtime>(
 /// Файл с уже правильным размером — скип: докачка после обрыва сети/закрытия
 /// приложения продолжает с первого недокачанного файла.
 fn run_download_dir(app: &AppHandle, m: &DirModel, proxy: &str) -> Result<()> {
-    let dir = (m.dir)();
+    let dir = m.dir();
     std::fs::create_dir_all(&dir)?;
     let total: u64 = m.files.iter().map(|artifact| artifact.size_bytes).sum();
     let mut base: u64 = 0; // байты уже завершённых файлов (вклад в суммарный прогресс)
 
-    for artifact in m.files {
+    for artifact in &m.files {
         let dest = dir.join(artifact.name);
         if verify_artifact(&dest, *artifact).is_err() {
             remove_artifact(&dest);
@@ -841,9 +846,9 @@ mod tests {
             .sum::<u64>()
             / 1_048_576) as i64;
         assert!(
-            (m.size_mb as i64 - mib).abs() <= 1,
+            (m.size_mb() as i64 - mib).abs() <= 1,
             "size_mb={} а файлы={mib} МиБ",
-            m.size_mb
+            m.size_mb()
         );
     }
 
@@ -909,8 +914,8 @@ mod tests {
             .collect();
         assert_eq!(actual, expected);
         assert_eq!(fp32.base_url, int8.base_url);
-        assert_eq!(fp32.size_mb, 885);
-        assert_ne!((fp32.dir)(), (int8.dir)(), "папки не смешиваются");
+        assert_eq!(fp32.size_mb(), 852);
+        assert_ne!(fp32.dir(), int8.dir(), "папки не смешиваются");
         assert_eq!(list()[1].name, GIGAAM_FP32_NAME);
     }
 
@@ -1181,23 +1186,38 @@ mod tests {
     }
 
     #[test]
-    fn only_whisper_leftovers_are_cleaned() {
-        for name in [
-            "ggml-large-v3.bin",
-            "ggml-large-v3-turbo-q5_0.part",
-            "ggml-large-v3.bin.sha256",
-            "whisper.skip",
-        ] {
-            assert!(is_legacy_whisper_file(name), "{name}");
+    fn catalog_is_pinned_and_folders_are_unique() {
+        let mut dirs = std::collections::HashSet::new();
+        for m in DIR_MODELS.iter() {
+            assert!(dirs.insert(m.dir()));
+            assert!(m.base_url.starts_with("https://huggingface.co/"));
+            assert_eq!(
+                m.base_url
+                    .trim_end_matches('/')
+                    .rsplit('/')
+                    .next()
+                    .unwrap()
+                    .len(),
+                40
+            );
+            assert!(!m.files.is_empty());
+            for f in &m.files {
+                assert!(f.size_bytes > 0 && f.sha256.len() == 64);
+                assert!(f.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
+                for name in [f.name, m.name] {
+                    assert!(!name.contains(['/', '\\', ':']) && !matches!(name, "" | "." | ".."));
+                }
+            }
+            if m.folder.is_none() {
+                assert_eq!(m.files.len(), 1);
+                assert!(["ru", "en"]
+                    .iter()
+                    .any(|l| selected_label(m.name, l).is_some()));
+            }
         }
-        for name in [
-            "gigaam-fp32.skip",
-            "parakeet.skip",
-            "ggml-notes.txt",
-            "voxflow.db",
-            "gigaam",
-        ] {
-            assert!(!is_legacy_whisper_file(name), "{name}");
-        }
+        assert!(selected_label("../../test", "ru").is_none());
+        assert!(selected_label("moonshine-base", "ru").is_none());
+        assert!(selected_label("canary-1b-v2", "auto").is_none());
+        assert!(selected_label("whisper-large-v3", "auto").is_some());
     }
 }

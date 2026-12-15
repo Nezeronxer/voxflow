@@ -8,6 +8,7 @@ export type OverlayPreviewPayload = {
   final?: boolean;
   settled?: boolean;
   prepared?: boolean;
+  processed?: boolean;
 };
 
 export type ResolvedOverlayPreview = {
@@ -30,6 +31,11 @@ export function resolveOverlayPreviewEvent(
   finalSeq: number,
   payload: OverlayPreviewPayload,
 ): OverlayPreviewResolution {
+  // Части гипотезы нужны для подсветки. Сам текст приходит после локальных правил.
+  if (payload.final !== true && payload.prepared !== true &&
+      (status !== "recording" || payload.processed !== true || !payload.text?.trim())) {
+    return { currentSeq, finalSeq, preview: null };
+  }
   const seq = payload.seq;
   let nextSeq = currentSeq;
   if (seq != null) {

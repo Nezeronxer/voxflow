@@ -38,3 +38,12 @@ const isOverlay = window.location.hash.includes("overlay");
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>{isOverlay ? <Overlay /> : <App />}</React.StrictMode>,
 );
+
+// Аннотации доступны только в локальном предпросмотре с демонстрационными данными.
+if (import.meta.env.DEV && !isOverlay && !("__TAURI_INTERNALS__" in window)
+    && location.search.includes("agentation") && ["localhost", "127.0.0.1"].includes(location.hostname)) {
+  void import("agentation").then(({ Agentation }) => {
+    const host = document.body.appendChild(document.createElement("div"));
+    ReactDOM.createRoot(host).render(<Agentation endpoint="http://localhost:4747" />);
+  });
+}

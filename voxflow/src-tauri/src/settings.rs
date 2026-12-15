@@ -42,6 +42,8 @@ pub struct Settings {
     pub input_device: String,
     /// Язык ASR: "ru" (GigaAM) | "en" (Parakeet) | "auto" (оба, D-065).
     pub language: String,
+    /// Пустое значение оставляет автоматический выбор движка.
+    pub local_asr_model: String,
     /// Тема интерфейса: "system" | "light" | "dark".
     pub theme: String,
     /// Графическое ускорение: "auto" (есть NVIDIA — используем) | "on" | "off".
@@ -245,6 +247,7 @@ impl Default for Settings {
             double_tap_behavior_version: DOUBLE_TAP_BEHAVIOR_VERSION,
             input_device: String::new(),
             language: "auto".into(),
+            local_asr_model: String::new(),
             theme: "system".into(),
             gpu_mode: "auto".into(),
             overlay_scale: OVERLAY_SCALE_DEFAULT,
@@ -328,10 +331,12 @@ impl Settings {
             self.double_tap_latch = true;
             self.double_tap_behavior_version = DOUBLE_TAP_BEHAVIOR_VERSION;
         }
-        // Whisper убран (D-065): прочие языки распознаются как «авто».
         // Облачное распознавание понимает любой язык - явный выбор там не трогаем.
         if !matches!(self.language.as_str(), "ru" | "en") && !self.cloud_stt_active() {
             self.language = "auto".into();
+        }
+        if crate::models::selected_label(&self.local_asr_model, &self.language).is_none() {
+            self.local_asr_model.clear();
         }
         if self.ai_backend_behavior_version < AI_BACKEND_BEHAVIOR_VERSION {
             // 2.0.0 сохраняла Ollama/Qwen3 как дефолт даже без явного

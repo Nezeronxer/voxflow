@@ -18,36 +18,6 @@ import LocalLlm from "./LocalLlm";
  */
 export type SettingsPageId = "dictation" | "text" | "app";
 
-const SETTINGS_NAV: {
-  id: SettingsPageId;
-  label: string;
-  title: string;
-  desc: string;
-  icon: (props: { className?: string }) => ReactNode;
-}[] = [
-  {
-    id: "dictation",
-    label: "Диктовка",
-    title: "Диктовка",
-    desc: "Микрофон, клавиша, язык и где распознавать речь.",
-    icon: Icon.Mic,
-  },
-  {
-    id: "text",
-    label: "Обработка текста",
-    title: "Обработка текста",
-    desc: "Что делать с текстом перед вставкой: чистка, нейросеть и её модели.",
-    icon: Icon.Wand,
-  },
-  {
-    id: "app",
-    label: "Программа",
-    title: "Программа",
-    desc: "Оформление, звуки, автозапуск и обновления.",
-    icon: Icon.Sliders,
-  },
-];
-
 // Редко нужные настройки страницы — одним свёрнутым блоком внизу, чтобы первый
 // экран показывал только то, что меняют чаще всего.
 function Advanced({ children }: { children: ReactNode }) {
@@ -64,92 +34,64 @@ export default function SettingsHub({
   settings,
   update,
   persist,
-  onPageChange,
 }: {
   page: SettingsPageId;
   settings: Settings;
   update: (patch: Partial<Settings>) => void;
   persist: (settings: Settings) => Promise<boolean>;
-  onPageChange: (page: SettingsPageId) => void;
 }) {
-  const current = SETTINGS_NAV.find((item) => item.id === page) ?? SETTINGS_NAV[0];
-  // Подвал говорит про ФАКТИЧЕСКИЕ настройки, а не обещание из вёрстки.
   const egress = egressState(settings);
 
+  if (page === "text") {
+    return (
+      <div className="content-inner settings-flat">
+        <PageHead title="Модели постобработки" desc="Выберите, как исправлять текст перед вставкой." />
+        <Ai settings={settings} update={update} persist={persist} part="main" />
+        <LocalLlm settings={settings} update={update} />
+        <Recognition settings={settings} update={update} part="main" />
+        <Advanced>
+          <Recognition settings={settings} update={update} part="advanced" />
+          <Ai settings={settings} update={update} persist={persist} part="advanced" />
+        </Advanced>
+      </div>
+    );
+  }
+
   return (
-    <div className="settings-hub">
-      <aside className="settings-rail" aria-label="Разделы настроек">
-        <nav className="settings-rail-nav">
-          {SETTINGS_NAV.map((item) => {
-            const ItemIcon = item.icon;
-            const active = page === item.id;
-            return (
-              <button
-                type="button"
-                key={item.id}
-                className={`settings-rail-item${active ? " active" : ""}`}
-                aria-current={active ? "page" : undefined}
-                onClick={() => onPageChange(item.id)}
-              >
-                <ItemIcon className="ico" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      </aside>
-
-      <section className="settings-stage">
-        <div className="content-inner settings-flat">
-          <PageHead title={current.title} desc={current.desc} />
-
-          {page === "dictation" && (
-            <>
-              <Control
-                settings={settings}
-                update={update}
-                persist={persist}
-                scope="dictation"
-                embedded
-              />
-              <Stt settings={settings} update={update} persist={persist} part="main" />
-              <Advanced>
-                <Control
-                  settings={settings}
-                  update={update}
-                  persist={persist}
-                  scope="dictation-advanced"
-                  embedded
-                />
-                <Stt settings={settings} update={update} persist={persist} part="advanced" />
-              </Advanced>
-            </>
-          )}
-
-          {page === "text" && (
-            <>
-              <Recognition settings={settings} update={update} part="main" />
-              <Ai settings={settings} update={update} persist={persist} part="main" />
-              <LocalLlm settings={settings} update={update} />
-              <Advanced>
-                <Recognition settings={settings} update={update} part="advanced" />
-                <Ai settings={settings} update={update} persist={persist} part="advanced" />
-              </Advanced>
-            </>
-          )}
-
-          {page === "app" && (
+    <div className="content-inner settings-flat preferences">
+      <PageHead title={page === "dictation" ? "Микрофон и клавиши" : "Настройки программы"} />
+      {page === "dictation" && (
+        <>
+          <Control
+            settings={settings}
+            update={update}
+            persist={persist}
+            scope="dictation"
+            embedded
+          />
+          <Stt settings={settings} update={update} persist={persist} part="main" />
+          <Advanced>
             <Control
               settings={settings}
               update={update}
               persist={persist}
-              scope="app"
+              scope="dictation-advanced"
               embedded
             />
-          )}
-        </div>
-      </section>
+            <Stt settings={settings} update={update} persist={persist} part="advanced" />
+          </Advanced>
+        </>
+      )}
 
+      {page === "app" && (
+        <Control
+          settings={settings}
+          update={update}
+          persist={persist}
+          scope="app"
+          embedded
+        />
+      )}
       <footer className="settings-statusbar">
         <span className={`settings-private${egress.local ? "" : " cloud"}`}>
           {egress.local ? (
@@ -159,7 +101,7 @@ export default function SettingsHub({
           )}
           {egress.summary}
         </span>
-        <span>VoxFlow 2.4.12</span>
+        <span>VoxFlow 3.0.0</span>
       </footer>
     </div>
   );

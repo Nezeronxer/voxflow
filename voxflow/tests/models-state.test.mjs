@@ -19,11 +19,13 @@ const fp32 = {
 
 test("скачанная модель показывает настоящий размер на диске", () => {
   assert.equal(modelSizeText(fp32), "851 МБ на диске");
-  assert.equal(modelSizeText({ ...fp32, disk_mb: 3100 }), "3.0 ГБ на диске");
+  assert.equal(modelSizeText({ ...fp32, disk_mb: 3100 }), "3,0 ГБ на диске");
   // Не скачана или старый бэкенд без поля - размер из каталога.
   assert.equal(modelSizeText({ ...fp32, installed: false, disk_mb: null }), "885 МБ");
   assert.equal(modelSizeText({ ...fp32, disk_mb: undefined }), "885 МБ");
-  assert.equal(fmtSize(1024), "1.0 ГБ");
+  // До порога остаёмся в МБ, на пороге переключаемся на ГБ.
+  assert.equal(fmtSize(1023), "1023 МБ");
+  assert.equal(fmtSize(1024), "1,0 ГБ");
 });
 
 test("метка «Не используется» только у скачанной и ненужной модели", () => {
@@ -51,4 +53,14 @@ test("подтверждение удаления называет модель,
     in_use: false,
   });
   assert.match(reserve, /запасн/);
+});
+
+test("язык выбранной модели согласован с режимом диктовки", async () => {
+  const { modelLanguage } = await import("../src/modelsState.ts");
+  assert.equal(modelLanguage("en", "ru"), "en");
+  assert.equal(modelLanguage("ru", "auto"), "ru");
+  assert.equal(modelLanguage("manual", "auto"), "ru");
+  assert.equal(modelLanguage("manual", "en"), "en");
+  assert.equal(modelLanguage("bilingual", "auto"), "auto");
+  assert.equal(modelLanguage("bilingual", "en"), "en");
 });

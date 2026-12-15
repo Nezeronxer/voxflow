@@ -8,6 +8,7 @@ export interface Settings {
   double_tap_behavior_version: number;
   input_device: string;
   language: string; // "auto" | "ru" | "en"
+  local_asr_model: string;
   theme: string; // "system" | "light" | "dark"
   gpu_mode: string; // "auto" | "on" | "off"
   // Масштаб плавающей плашки: 0.75..1.5 (75..150%).
@@ -249,6 +250,7 @@ export const DEFAULT_SETTINGS: Settings = {
   double_tap_behavior_version: 1,
   input_device: "",
   language: "auto",
+  local_asr_model: "",
   theme: "system",
   gpu_mode: "auto",
   overlay_scale: 1,

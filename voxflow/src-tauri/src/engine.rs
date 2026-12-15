@@ -308,6 +308,7 @@ struct EngineCtx {
     /// что у gigaam — ленивый ensure + warmup, ЕСЛИ модель установлена и
     /// language ∈ {en, auto}. Автоматически НЕ скачивается.
     parakeet: Arc<Mutex<Option<crate::parakeet::Parakeet>>>,
+    selected: Arc<Mutex<Option<crate::catalog_asr::Recognizer>>>,
     /// Резидентный Silero VAD для ПАРТИАЛ-петли (несёт стриминговый state
     /// поверх тиков — его нельзя сбрасывать чужими вызовами).
     vad: Arc<Mutex<Option<crate::vad::SileroVad>>>,
@@ -359,6 +360,7 @@ pub fn spawn(
         final_queue: Arc::new(FinalQueue::default()),
         gigaam: Arc::new(Mutex::new(None)),
         parakeet: Arc::new(Mutex::new(None)),
+        selected: Arc::new(Mutex::new(None)),
         vad: Arc::new(Mutex::new(None)),
         vad_final: Arc::new(Mutex::new(None)),
         improve_busy: Arc::new(AtomicBool::new(false)),
@@ -960,6 +962,9 @@ pub(crate) fn models_in_use(
     use crate::models::{GigaVariant, GIGAAM_FP32_NAME, GIGAAM_NAME, PARAKEET_NAME};
     let need = needed_models(s, parakeet_ready);
     let mut used = BTreeSet::new();
+    if !s.local_asr_model.is_empty() {
+        used.insert(s.local_asr_model.clone());
+    }
     if need.gigaam {
         match variant {
             Some(GigaVariant::Fp32) => used.insert(GIGAAM_FP32_NAME.to_string()),
@@ -1006,16 +1011,25 @@ fn release_models(ctx: &EngineCtx, target: &ReleaseTarget, reason: &str) -> bool
         ReleaseTarget::Unneeded => !need.parakeet,
         ReleaseTarget::Model(name) => name == PARAKEET_NAME,
     });
+    let selected = release_slot(&ctx.selected, activity, |m| match target {
+        ReleaseTarget::All => true,
+        ReleaseTarget::Unneeded => !m.matches(&s),
+        ReleaseTarget::Model(name) => name == &m.name,
+    });
     drop(_activity);
-    let freed: Vec<&str> = [("gigaam", gigaam), ("parakeet", parakeet)]
-        .iter()
-        .filter(|(_, r)| *r == SlotRelease::Freed)
-        .map(|(n, _)| *n)
-        .collect();
+    let freed: Vec<&str> = [
+        ("gigaam", gigaam),
+        ("parakeet", parakeet),
+        ("catalog", selected),
+    ]
+    .iter()
+    .filter(|(_, r)| *r == SlotRelease::Freed)
+    .map(|(n, _)| *n)
+    .collect();
     if !freed.is_empty() {
         dbg_log(&format!("выгрузка ({reason}): {}", freed.join(", ")));
     }
-    ![gigaam, parakeet].contains(&SlotRelease::Busy)
+    ![gigaam, parakeet, selected].contains(&SlotRelease::Busy)
 }
 
 /// Повторять освобождение, пока диктовка не отпустит модели. Отдельный поток:
@@ -1044,6 +1058,7 @@ fn any_asr_resident(ctx: &EngineCtx) -> bool {
     let resident = |busy_or_some: Option<bool>| busy_or_some.unwrap_or(true);
     resident(ctx.gigaam.try_lock().map(|g| g.is_some()))
         || resident(ctx.parakeet.try_lock().map(|p| p.is_some()))
+        || resident(ctx.selected.try_lock().map(|m| m.is_some()))
 }
 
 /// Поток простоя: раз в `IDLE_POLL` смотрит, не пора ли освободить память.
@@ -1083,7 +1098,12 @@ fn preload_for_dictation(ctx: &EngineCtx) {
         && crate::models::gigaam_available()
         && empty(ctx.gigaam.try_lock().map(|g| g.is_none()));
     let parakeet_missing = need.parakeet && empty(ctx.parakeet.try_lock().map(|p| p.is_none()));
-    if gigaam_missing || parakeet_missing {
+    let selected_missing = !s.local_asr_model.is_empty()
+        && ctx
+            .selected
+            .try_lock()
+            .is_some_and(|m| m.as_ref().is_none_or(|r| !r.matches(&s)));
+    if gigaam_missing || parakeet_missing || selected_missing {
         dbg_log("start: модель выгружена - грузим, пока идёт запись");
         let wctx = ctx.clone();
         std::thread::spawn(move || warmup(wctx));
@@ -1229,6 +1249,19 @@ fn preview_lang_badge(
 
 /// Заранее поднять и прогреть резидентные модели (GigaAM/Parakeet/VAD),
 /// чтобы первая диктовка не ждала загрузку.
+fn with_selected<T>(
+    ctx: &EngineCtx,
+    s: &Settings,
+    run: impl FnOnce(&mut crate::catalog_asr::Recognizer) -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    let mut slot = ctx.selected.lock();
+    if slot.as_ref().is_none_or(|m| !m.matches(s)) {
+        *slot = None;
+        *slot = Some(crate::catalog_asr::Recognizer::load(s)?);
+    }
+    run(slot.as_mut().unwrap())
+}
+
 fn warmup(ctx: EngineCtx) {
     // This already runs off the engine command thread. Delaying it by 1.2 s
     // widened the interval in which the first dictation collided with a cold
@@ -1309,6 +1342,11 @@ fn warmup(ctx: EngineCtx) {
     }
     if need.parakeet {
         warm_parakeet(&ctx);
+    }
+    if !s.local_asr_model.is_empty() && !s.cloud_stt_active() {
+        if let Err(e) = with_selected(&ctx, &s, |_| Ok(())) {
+            log::warn!("Не удалось прогреть {}: {e:#}", s.local_asr_model);
+        }
     }
 }
 
@@ -1587,6 +1625,27 @@ fn maybe_start_partial_loop(capture: &Capture, ctx: &EngineCtx, target_fp: &Targ
     // Сегментная схема: VAD находит паузы; завершённые сегменты фиксируются
     // (committed растёт монотонно по построению), активный сегмент
     // перераспознаётся каждый тик (volatile, серый). По тишине ASR не гоняем.
+    // Быстрая модель даёт черновик в капсуле, выбранная — точный финал.
+    let mut s = s;
+    if !s.local_asr_model.is_empty() {
+        s.stream_mode = "never".into();
+        if no_fast_model(&s) {
+            start_local_partial_loop(
+                capture,
+                ctx,
+                &s,
+                target_fp,
+                Arc::clone(&ctx.selected),
+                LocalLoopTuning {
+                    tick_ms: 500,
+                    max_seg_samples: PREVIEW_MAX_SEG_SAMPLES,
+                    fixed_lang: None,
+                    speculative: true,
+                },
+            );
+            return;
+        }
+    }
     match local_route(&s) {
         LocalRoute::Auto => {
             // Модель на диске, но не в памяти (выгружена в простое или занята
@@ -2023,7 +2082,12 @@ fn clean_live_text(
     if processed.snippet_expanded {
         return processed.text;
     }
-    postprocess::normalize_spaces(&processed.text)
+    let text = postprocess::normalize_spaces(&processed.text);
+    if s.auto_punct && !s.verbatim {
+        postprocess::soften_false_sentence_breaks(&text)
+    } else {
+        text
+    }
 }
 
 struct ProcessedDictationText {
@@ -4147,6 +4211,19 @@ fn process_utterance(
     let llm_eligible = !snippet_expanded && final_rewrite_eligible(&s, rewrite_tone);
     let t_llm = Instant::now();
     if llm_eligible {
+        // Короткая фраза может закончиться до первого тика распознавания.
+        // Пока ИИ обрабатывает финал, показываем уже исправленный локальный текст.
+        if final_generation_is_current(ctx, my_gen) {
+            let draft = if s.auto_punct && !s.verbatim {
+                postprocess::soften_false_sentence_breaks(&text)
+            } else {
+                text.clone()
+            };
+            let _ = ctx.app.emit(
+                "partial",
+                prepared_partial_payload(&draft, my_gen, lang_badge),
+            );
+        }
         text = refine_text_with_fallback(
             &s,
             RewriteRequest {
@@ -4669,6 +4746,10 @@ impl std::error::Error for ModelMissing {}
 
 /// true, если выбранному маршруту нечем распознавать.
 fn no_model_installed(s: &Settings) -> bool {
+    !crate::models::dir_model_ready(&s.local_asr_model) && no_fast_model(s)
+}
+
+fn no_fast_model(s: &Settings) -> bool {
     let parakeet_ready = || crate::models::dir_model_ready(crate::models::PARAKEET_NAME);
     match local_route(s) {
         LocalRoute::GigaAm => !crate::models::gigaam_available(),
@@ -4782,6 +4863,9 @@ fn short_ai_name(name: &str) -> String {
 /// распознавать диктовку при текущих настройках и установленных моделях.
 /// Стоит на пути старта записи, поэтому только stat-проверки размеров, без SHA.
 fn model_label(s: &Settings, cloud: bool) -> Option<&'static str> {
+    if !cloud && crate::models::dir_model_ready(&s.local_asr_model) {
+        return crate::models::selected_label(&s.local_asr_model, &s.language);
+    }
     pick_model_label(
         cloud,
         local_route(s),
@@ -4988,6 +5072,26 @@ fn local_asr(
         return Ok((String::new(), None));
     }
     let parakeet_ready = crate::parakeet::dir_ready(&paths::parakeet_dir());
+    if !s.local_asr_model.is_empty() {
+        let result = with_selected(ctx, s, |m| {
+            local_transcribe_long(&ctx.vad_final, samples_16k, &mut |seg| m.transcribe(seg))
+        });
+        match result {
+            Ok(text) if !text.trim().is_empty() => {
+                emit_stt_mode(&ctx.app, &s.local_asr_model, false);
+                let lang = detect_lang_label(&text);
+                return Ok((postprocess::dedup_repeated_ngrams(&text), lang));
+            }
+            Err(e) if no_fast_model(s) => return Err(e),
+            Ok(_) if no_fast_model(s) => return Ok((String::new(), None)),
+            other => {
+                if let Err(e) = other {
+                    log::warn!("Ошибка {}: {e:#}", s.local_asr_model);
+                }
+                let _ = ctx.app.emit("model:error", serde_json::json!({"name": s.local_asr_model, "error":"Модель не распознала фразу. Включён резервный режим."}));
+            }
+        }
+    }
     let gigaam_text = if route == LocalRoute::Parakeet {
         None
     } else {
@@ -6827,6 +6931,29 @@ mod seg_tests {
         assert!(!gap_starts_paragraph(true, 4 * 16000));
         assert!(gap_starts_paragraph(true, 8 * 16000));
         assert!(!gap_starts_paragraph(false, 10 * 16000));
+    }
+
+    #[test]
+    fn first_preview_applies_dictionary_corrections_and_punctuation_before_ai() {
+        let s = Settings::default();
+        let dict = [postprocess::Dict {
+            term: "вокс флоу".into(),
+            replacement: "VoxFlow".into(),
+        }];
+        let corrections = [postprocess::Correction {
+            wrong: "агентейшн".into(),
+            right: "Agentation".into(),
+        }];
+        for (head, tail) in [
+            ("", "эм привет , вокс флоу ! открой агентейшн"),
+            ("эм привет , вокс", "флоу ! открой агентейшн"),
+        ] {
+            let (committed, volatile, text) =
+                clean_live_partial(head, tail, &s, &dict, &[], &corrections);
+            let payload = live_partial_payload(&text, &committed, &volatile, 1, Some("ru"));
+            assert_eq!(payload["text"], "Привет, VoxFlow! Открой Agentation");
+            assert_eq!(payload["processed"], true);
+        }
     }
 
     #[test]
