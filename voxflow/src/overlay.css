@@ -1,4 +1,4 @@
-/* Плавающая плашка диктовки - тёмная матовая капсула (Overlay.tsx, url #/overlay).
+/* Плавающая плашка диктовки - стеклянная капсула (Overlay.tsx, url #/overlay).
    Классы с префиксом aq-*, чтобы не пересекаться со стилями окна настроек.
    Прозрачность фона окна обеспечивает body.overlay-body (styles.css).
 
@@ -47,14 +47,16 @@
   gap: 10px;
   height: 34px;
   padding: 0 14px;
-  background: rgba(17, 17, 20, 0.88);
+  background:
+    radial-gradient(ellipse at 0 50%, #15749460, transparent 42%),
+    linear-gradient(115deg, #0b2036f5, #141f39f5 57%, #27264af5);
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid #97deff59;
   border-radius: 999px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+  box-shadow: inset 0 1px #ffffff26, 0 3px 9px #07152e52;
   color: #f2f2f5;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  font-family: var(--font);
   cursor: grab;
   user-select: none;
   -webkit-user-select: none;
@@ -65,6 +67,17 @@
     opacity 200ms ease-out,
     transform 200ms ease-out;
 }
+.aq-stream .aq-meta {
+  flex: none;
+  color: #9aeaff;
+  font-size: 11px;
+  padding: 2px 7px;
+  background: #61caff1c;
+  border-radius: 9px;
+}
+.aq-stream[data-status="transcribing"] .aq-meta { color: #dfcaff; background: #a08cff26; }
+.aq-stream[data-status="idle"] .aq-meta { color: #92f4dc; background: #47edbd1c; }
+.aq-notice { border-color: #ffb89888; }
 .aq-pill:active {
   cursor: grabbing;
 }
@@ -176,7 +189,7 @@
   padding: 5px 10px;
   border-radius: 999px;
   background: rgba(17, 17, 20, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid #97deff59;
   color: rgba(242, 242, 245, 0.9);
   font-size: 11px;
   font-weight: 500;
@@ -209,7 +222,8 @@
   width: 3px;
   height: 18px;
   border-radius: 999px;
-  background: #f2f2f5;
+  background: #76ecff;
+  box-shadow: 0 0 6px #43caffad;
   transform: scaleY(0.2222);
   transform-origin: center;
   opacity: 0.7;
@@ -228,7 +242,8 @@
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: #f2f2f5;
+  background: #76ecff;
+  box-shadow: 0 0 6px #43caffad;
   opacity: 0.3;
   animation: aq-dot-wave 900ms ease-in-out infinite;
 }
@@ -342,7 +357,7 @@
   color: #f2f2f5;
 }
 .aq-w.volatile {
-  color: #c3c3cd;
+  color: #c2d9f3;
 }
 @keyframes aq-w-in {
   from { opacity: 0.9; }

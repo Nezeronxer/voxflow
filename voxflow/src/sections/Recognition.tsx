@@ -390,7 +390,7 @@ export default function Recognition({
           <div className="card-title">Очистка речи</div>
         </div>
 
-        <Field
+        <Field icon="quotes"
           label="Дословно"
           hint="Вставлять как сказано, без правок"
         >
@@ -400,7 +400,7 @@ export default function Recognition({
           />
         </Field>
 
-        <Field
+        <Field icon="eraser"
           label="Убирать слова-паразиты"
           hint="«Эээ», «ну», «как бы»"
         >
@@ -410,7 +410,7 @@ export default function Recognition({
           />
         </Field>
 
-        <Field
+        <Field icon="paragraph"
           label="Автопунктуация"
           hint="Точки, запятые и заглавные буквы"
         >
@@ -420,7 +420,7 @@ export default function Recognition({
           />
         </Field>
 
-        <Field
+        <Field icon="pen-nib"
           label="Исправления голосом"
           hint="Удалять сказанное до «то есть», «нет», «точнее». Может срезать нужный текст"
         >
@@ -436,7 +436,7 @@ export default function Recognition({
           <div className="card-title">Инструкция для нейросети</div>
         </div>
 
-        <Field
+        <Field icon="magic-wand"
           label="Своя инструкция"
           hint="Применяется к каждой диктовке, например «пиши коротко и без воды»"
         >
@@ -585,7 +585,7 @@ export default function Recognition({
 
   const advanced = (
     <>
-        <Field
+        <Field icon="clipboard-text"
           label="Способ вставки"
           hint="Через буфер обмена или имитацией набора"
         >
@@ -598,7 +598,7 @@ export default function Recognition({
             ]}
           />
         </Field>
-        <Field
+        <Field icon="keyboard"
           label="Печатать в поле во время речи"
           hint="«Нет» — текст вставится, когда отпустите клавишу"
         >
@@ -612,7 +612,7 @@ export default function Recognition({
             ]}
           />
         </Field>
-        <Field
+        <Field icon="hard-drives"
           label="Сохранять записи для обучения"
           hint="Пары звук ↔ текст, только на этом компьютере"
         >

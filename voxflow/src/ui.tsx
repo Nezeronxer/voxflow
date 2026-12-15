@@ -97,6 +97,12 @@ export function Switch({
   );
 }
 
+export function SignalBars({level, hint}: {level: number; hint: string}) {
+  return <span className="model-signal" role="img" aria-label={hint} title={hint}>
+    {[1,2,3,4,5].map((n) => <i key={n} className={n <= level ? "lit" : ""} style={{height: 2 + 2 * n}} />)}
+  </span>;
+}
+
 /* ---------- Labelled settings row ---------- */
 export function Field({
   icon,

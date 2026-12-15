@@ -6,7 +6,7 @@ import {
   localLlmStop,
   subscribe,
 } from "../api";
-import { Icon } from "../ui";
+import { Icon, SignalBars } from "../ui";
 import type {
   LocalLlmState,
   ModelDoneEvent,
@@ -41,6 +41,15 @@ function accelLabel(m: LocalLlmState["machine"]): string {
 function fmtGb(v: number): string {
   return `${v.toFixed(1).replace(".0", "")} ГБ`;
 }
+
+// Ориентиры по описаниям в local_llm.rs и размеру весов, без привязки к ПК.
+const ratings: Record<string, {quality: number; speed: number; logo: string}> = {
+  "qwen3-1.7b": {quality: 2, speed: 5, logo: "qwen"},
+  "qwen2.5-3b-instruct": {quality: 3, speed: 4, logo: "qwen"},
+  "qwen3-4b": {quality: 4, speed: 3, logo: "qwen"},
+  "gemma-3-4b-it": {quality: 4, speed: 3, logo: "gemma"},
+  "qwen3-8b": {quality: 5, speed: 2, logo: "qwen"},
+};
 
 export default function LocalLlm({
   settings,
@@ -160,7 +169,8 @@ export default function LocalLlm({
       <div className="card-head">
         <div className="card-title">Модели обработки на устройстве</div>
         <div className="sub">
-          Правят текст без интернета и ключей. Этот компьютер: {machine}.
+          Локальная правка без ключей. Компьютер — {machine}.
+          Шкалы дают примерную оценку по описанию и размеру модели.
         </div>
       </div>
 
@@ -171,14 +181,16 @@ export default function LocalLlm({
       )}
 
       {state.models.map((m) => {
+        const rating = ratings[m.id];
         const prog = progress[m.id];
         const pct = prog && prog.total > 0 ? Math.min(100, Math.round((prog.received / prog.total) * 100)) : 0;
         const isActive = enabled && settings.builtin_llm_model === m.id;
         const busy = pendingRef.current !== null;
         return (
-          <div key={m.id} className={`model-row${isActive ? " selected" : ""}`}>
+          <div key={m.id} className={`model-row llm-row${isActive ? " selected" : ""}`}>
             <div className="model-info">
               <div className="model-name">
+                {rating && <img width="21" height="21" alt="" src={`/${rating.logo}.svg`} />}
                 {m.label}
                 {isActive && <span className="badge accent">Активна</span>}
                 {m.recommended && !m.installed && <span className="badge">Подходит</span>}
@@ -189,6 +201,12 @@ export default function LocalLlm({
               </div>
               {m.blurb && <div className="model-blurb">{m.blurb}</div>}
             </div>
+            {rating && (
+              <div className="model-ratings">
+                <span>Качество <SignalBars level={rating.quality} hint={`Качество правки ≈ ${rating.quality} из 5 по описанию модели`} /></span>
+                <span>Скорость <SignalBars level={rating.speed} hint={`Скорость ≈ ${rating.speed} из 5 по размеру модели`} /></span>
+              </div>
+            )}
             {prog ? (
               <div className="progress-wrap">
                 <div className="progress"><div className="bar" style={{ width: `${pct}%` }} /></div>

@@ -44,7 +44,7 @@ export default function SettingsHub({
 
   if (page === "text") {
     return (
-      <div className="content-inner settings-flat">
+      <div className="content-inner settings-flat text-settings">
         <PageHead title="Модели постобработки" desc="Выберите, как исправлять текст перед вставкой." />
         <Ai settings={settings} update={update} persist={persist} part="main" />
         <LocalLlm settings={settings} update={update} />

@@ -10,7 +10,7 @@ import {
   revealPath,
   openExternalUrl,
 } from "../api";
-import { PageHead, Field, Icon, Select, SettingSlider } from "../ui";
+import { PageHead, Field, Icon, Select, SettingSlider, SignalBars } from "../ui";
 import { deleteConfirmText, modelLanguage, modelSizeText, signalLevel } from "../modelsState";
 import type {
   Settings,
@@ -112,9 +112,7 @@ function ModelSignal({model, language}: {model: ModelInfo; language: string}) {
   const rates = [errors.ru != null && `русский ${errors.ru.toLocaleString("ru-RU")} %`,
     errors.en != null && `английский ${errors.en.toLocaleString("ru-RU")} %`].filter(Boolean).join(", ");
   const hint = `Распознавание — ${level} из 5. Ошибки на FLEURS по данным Handy — ${rates}. Оценка для семейства модели.`;
-  return <span className="model-signal" role="img" aria-label={hint} title={hint}>
-    {[1,2,3,4,5].map((n) => <i key={n} className={n <= level ? "lit" : ""} style={{height: 2 + 2 * n}} />)}
-  </span>;
+  return <SignalBars level={level} hint={hint} />;
 }
 
 // Строка модели: название, язык и размер, справа — действие по состоянию:

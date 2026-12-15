@@ -240,7 +240,7 @@ export default function Ai({
           </div>
         </div>
 
-        <Field
+        <Field icon="brain"
           label="Нейросеть для текста"
           hint={
             aiOff
@@ -285,7 +285,7 @@ export default function Ai({
             }}
             options={[
               { value: "off", label: "Выключена" },
-              { value: "builtin", label: "Встроенный локальный ИИ (без установки)" },
+              { value: "builtin", label: "Встроенный ИИ на устройстве" },
               { value: "ollama", label: "Ollama на этом компьютере" },
               { value: "gemini", label: "Google Gemini" },
               {
@@ -293,14 +293,14 @@ export default function Ai({
                 // ключ». «OpenAI-compatible» этого не говорит, и поле ключа не
                 // находили, хотя оно было на месте с 2.0.17.
                 value: "openai_compat",
-                label: "Свой ключ — OpenAI, OpenRouter, любой сервис",
+                label: "Свой ключ — OpenAI, OpenRouter",
               },
             ]}
           />
         </Field>
 
         {backend === "builtin" && (
-          <Field
+          <Field icon="cube"
             label="Модель"
             hint="Скачивание и выбор — ниже, в «Моделях обработки на устройстве»"
           >
@@ -310,11 +310,12 @@ export default function Ai({
 
         {backend === "gemini" && (
           <>
-            <Field
+            <Field icon="key"
               label="API-ключ"
               hint="Ключ хранится локально и используется только для запросов к выбранному бэкенду"
             >
               <SecretControl
+                width={300}
                 kind="ai_api_key"
                 value={settings.ai_api_key}
                 onChange={(value) => update({ ai_api_key: value })}
@@ -336,7 +337,7 @@ export default function Ai({
               </a>
             </div>
 
-            <Field
+            <Field icon="cube"
               label="Модель"
               hint={catalogNote ?? "Список моделей читается по ключу"}
             >
@@ -354,7 +355,7 @@ export default function Ai({
 
         {backend === "ollama" && (
           <>
-            <Field
+            <Field icon="plugs"
               label="Адрес локального сервера"
               hint="Сервер моделей, запущенный на этом компьютере"
             >
@@ -363,11 +364,10 @@ export default function Ai({
                 placeholder="http://localhost:11434"
                 value={settings.ollama_url}
                 onChange={(e) => update({ ollama_url: e.currentTarget.value })}
-                style={{ width: 260 }}
               />
             </Field>
 
-            <Field
+            <Field icon="cube"
               label="Модель"
               hint={catalogNote ?? "Список установленных моделей читается с сервера"}
             >
@@ -385,7 +385,7 @@ export default function Ai({
 
         {backend === "openai_compat" && (
           <>
-            <Field
+            <Field icon="cloud"
               label="Провайдер"
               hint={rewriteProvider.hint}
             >
@@ -400,8 +400,8 @@ export default function Ai({
             </Field>
 
             {isCustom && (
-              <Field
-                label="Base URL"
+              <Field icon="link"
+                label="Адрес API"
                 hint="Адрес OpenAI-совместимого API без /chat/completions. Только https (или localhost)"
               >
                 <input
@@ -412,16 +412,16 @@ export default function Ai({
                     setResult(null);
                     update({ rewrite_base_url: e.currentTarget.value });
                   }}
-                  style={{ width: 260 }}
                 />
               </Field>
             )}
 
-            <Field
+            <Field icon="key"
               label="API-ключ"
               hint="Ключ хранится локально и используется только для запросов к выбранному провайдеру"
             >
               <SecretControl
+                width={300}
                 kind="rewrite_key"
                 value={settings.rewrite_key}
                 onChange={(value) => {
@@ -477,7 +477,7 @@ export default function Ai({
             </div>
 
             {isCustom && (
-              <Field
+              <Field icon="keyhole"
                 label="Заголовок ключа"
                 hint="Пусто = Authorization: Bearer <ключ>. Для сервисов вне OpenAI-конвенции впишите своё имя заголовка, например x-api-key"
               >
@@ -489,13 +489,12 @@ export default function Ai({
                     setResult(null);
                     update({ rewrite_auth_header: e.currentTarget.value });
                   }}
-                  style={{ width: 260 }}
                 />
               </Field>
             )}
 
             {isOpenRouter || catalog.length > 0 ? (
-              <Field
+              <Field icon="cube"
                 label="Модель"
                 hint={catalogNote ?? (isOpenRouter
                   ? `Встроенный список от ${openrouterCatalog.updated}. Загружаю актуальные модели и цены…`
@@ -522,7 +521,7 @@ export default function Ai({
                 </div>
               </Field>
             ) : (
-              <Field
+              <Field icon="cube"
                 label="Модель"
                 hint={
                   catalogNote ??
@@ -542,7 +541,6 @@ export default function Ai({
                     setResult(null);
                     update({ rewrite_model: e.currentTarget.value });
                   }}
-                  style={{ width: 260 }}
                 />
                 <datalist id="rewrite-model-options">
                   {rewriteProvider.models.map((model) => (
@@ -594,7 +592,7 @@ export default function Ai({
     <>
       {!aiOff && (
         <>
-        <Field
+        <Field icon="timer"
           label="Ждать ответ нейросети, с"
           hint="Не ответила вовремя — вставится текст без обработки"
         >
@@ -614,7 +612,7 @@ export default function Ai({
           />
         </Field>
 
-        <Field
+        <Field icon="shield-check"
           label="Защита от потери слов, %"
           hint="Если нейросеть выбросила больше слов — её ответ не используется"
         >
@@ -635,7 +633,7 @@ export default function Ai({
           />
         </Field>
 
-        <Field
+        <Field icon="text-align-left"
           label="Предел длины ответа, токенов"
           hint="Верхняя граница; обрезанный ответ не вставляется"
         >

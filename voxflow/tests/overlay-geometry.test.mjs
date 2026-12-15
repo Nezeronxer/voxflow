@@ -37,15 +37,14 @@ function overlayBox(mode) {
   return { w: Number(match[1]), h: Number(match[2]) };
 }
 
-test("capsule is a dark matte pill without the old orb, glow or gradients", () => {
+test("capsule uses VoxFlow glass and cyan level bars without the old orb", () => {
   const pill = finalRule(".aq-pill");
   assert.equal(declaration(pill, "border-radius"), "999px");
-  assert.equal(declaration(pill, "background"), "rgba(17, 17, 20, 0.88)");
+  assert.match(declaration(pill, "background"), /linear-gradient/);
   assert.equal(declaration(pill, "backdrop-filter"), "blur(20px)");
-  assert.doesNotMatch(css, /aq-orb|aq-ring|radial-gradient/);
+  assert.doesNotMatch(css, /aq-orb|aq-ring/);
   assert.doesNotMatch(overlaySource, /aq-orb|glowEl|Слушаю|Улучшаю текст/);
-  // Полоски - белые, без градиента.
-  assert.equal(declaration(finalRule(".aq-bar"), "background"), "#f2f2f5");
+  assert.equal(declaration(finalRule(".aq-bar"), "background"), "#76ecff");
 });
 
 test("capsule stays compact and every CSS state fits its Tauri window box", () => {

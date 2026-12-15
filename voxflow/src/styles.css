@@ -1268,6 +1268,20 @@ input[type="range"] {
 }
 .model-signal i { width: 2.5px; background: var(--border-strong); border-radius: 1px; }
 .model-signal .lit { background: var(--accent); }
+.llm-row .model-name img {
+  background: #eff6ff;
+  border-radius: 7px;
+  padding: 3px;
+  width: 26px;
+  height: 26px;
+}
+.model-ratings { flex: none; color: var(--text-dim); font-size: 12px; }
+.model-ratings > span { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+@media (max-width: 1000px) {
+  .llm-row { flex-wrap: wrap; gap: 8px; }
+  .llm-row .model-info { flex-basis: 100%; }
+  .model-ratings { margin-right: auto; }
+}
 .model-download {
   font: 500 12px var(--font);
   color: var(--accent);
@@ -2078,6 +2092,14 @@ input[type="range"] {
   border-top: 0;
 }
 
+.text-settings .field-heading > div { min-width: 0; overflow-wrap: anywhere; }
+.text-settings .field-control :is(select, input[type="text"], input[type="password"], input[type="number"], textarea) {
+  border-radius: 12px;
+  min-height: 40px;
+  background-color: color-mix(in srgb, var(--glass), var(--accent) 6%);
+  padding-left: 12px;
+}
+.text-settings .field:focus-within .field-label { color: var(--accent); }
 .preferences .card { padding: 4px 22px; }
 .preferences .card + .card { margin-top: 20px; }
 .preferences .card-head { padding: 14px 0; }
