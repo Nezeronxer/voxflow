@@ -240,10 +240,10 @@ test("capture area stays within two CSS pixels of the visible capsule", () => {
   assert.ok(padding <= 2, `invisible capture padding is ${padding}px`);
 });
 
-test("dictation never waits for a review event or button", async () => {
+test("only manual dictation waits for confirmation before insertion", async () => {
   const engine = await readFile(new URL("../src-tauri/src/engine.rs", import.meta.url), "utf8");
-  assert.doesNotMatch(overlaySource, /review_decision|aq-review-actions|aq-accept/);
-  assert.doesNotMatch(engine, /show_before_insert|ask_retry|review::wait|preview-painted/);
+  assert.match(overlaySource, /review_decision[\s\S]+aq-review-actions/);
+  assert.match(engine, /if !s.auto_insert \{[^}]+review::wait[\s\S]+inject_to_target/);
   const final = engine.slice(engine.indexOf("fn process_utterance("), engine.indexOf("fn save_sample("));
   assert.match(final, /refine_text_with_fallback[\s\S]+inject_to_target[\s\S]+emit_final_preview/);
 });

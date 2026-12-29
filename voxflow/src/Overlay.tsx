@@ -141,6 +141,35 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
   const committedLenRef = useRef(0);
   const tokensRef = useRef<string[]>([]);
   const [fallback, setFallback] = useState<string | null>(null);
+  const [review, setReview] = useState<number | null>(null);
+  const lastReview = useRef(0);
+  const blockTapUntil = useRef(0);
+  const [deciding, setDeciding] = useState(false);
+  const decide = async (accept: boolean) => {
+    if (!review || deciding || (accept && performance.now() < blockTapUntil.current)) return;
+    // The next click of a double-click can land on the receipt.
+    blockTapUntil.current = performance.now() + 550;
+    const id = review;
+    setDeciding(true);
+    try {
+      if (IS_TAURI_RUNTIME && !await invoke<boolean>("review_decision", { id, accept })) return;
+      if (lastReview.current !== id) return;
+      setReview(null);
+      if (!accept) {
+        textRef.current = "";
+        committedLenRef.current = 0;
+        paintWords();
+      }
+      if (!IS_TAURI_RUNTIME) {
+        statusRef.current = "idle";
+        setStatus("idle");
+      }
+    } catch {
+      setNotice("Не удалось подтвердить. Попробуйте ещё раз.");
+    } finally {
+      if (lastReview.current === id) setDeciding(false);
+    }
+  };
   const wordsHostRef = useRef<HTMLSpanElement | null>(null);
   const hasPreviewRef = useRef(false);
   const [hasPreview, setHasPreview] = useState(false);
@@ -424,6 +453,10 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
         currentSeqRef.current = seq;
         if (seq > levelSeqRef.current) levelSeqRef.current = seq;
       }
+      if (newSession || v === "idle") {
+        setReview(null);
+        setDeciding(false);
+      }
       if (v === "recording" && typeof p === "object" && p?.latched === true) {
         showLatch();
       }
@@ -474,8 +507,23 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
       finalSeqRef.current = resolved.finalSeq;
       const preview = resolved.preview;
       if (preview == null) return;
+      const id = e.payload.reviewId;
+      if (!preview.isFinal && id) {
+        if (id <= lastReview.current) return;
+        lastReview.current = id;
+        setDeciding(false);
+        setReview(id);
+        setNotice(null);
+        clearLatch();
+        setFallback(e.payload.fallback ?? null);
+        showText(preview.text, preview.committedLen);
+        stopScrollRaf();
+        if (scrollRef.current) scrollRef.current.scrollTop = 0;
+        return;
+      }
       if (preview.isFinal) {
         clearLatch();
+        setReview(null);
         setFallback(e.payload.fallback ?? null);
         showText(preview.text, preview.committedLen);
         finalHoldRef.current = true;
@@ -573,7 +621,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
       : mode === "rec" || mode === "trans"
         ? overlayMetaLabel(model, ai)
         : null;
-  const showOffline = offline && mode === "stream";
+  const showOffline = offline && mode === "stream" && !review;
   const banner = fallback || notice;
 
   const pillHitRect = () => {
@@ -727,7 +775,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
     });
   };
   const onPillPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || (e.target as Element).closest(".aq-text")) return;
+    if (e.button !== 0 || performance.now() < blockTapUntil.current || (e.target as Element).closest("button, .aq-text")) return;
     if (!pointInPillHit(e.clientX, e.clientY)) return;
     const fromPill = !!pillRef.current?.contains(e.target as Node);
     const pixelRatio = window.devicePixelRatio || 1;
@@ -805,7 +853,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
           clampLayerToViewport();
           saveLayerPosition();
         } else if (p.fromPill && elapsed < 550) {
-          await invoke("overlay_click").catch(() => {});
+          if (!review) await invoke("overlay_click").catch(() => {});
         }
         return;
       }
@@ -819,7 +867,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
         await applyManualDrag(p, false);
         await invoke("overlay_commit_position").catch(() => {});
       } else if (p.fromPill && elapsed < 550) {
-        await invoke("overlay_click").catch(() => {});
+        if (!review) await invoke("overlay_click").catch(() => {});
       }
     };
     void finish();
@@ -862,7 +910,7 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
         data-scale={overlayScale.toFixed(2)}
       >
         <div
-          className={`aq-pill aq-${mode}${metaLabel || showOffline ? " aq-has-meta" : ""}`}
+          className={`aq-pill aq-${mode}${metaLabel || showOffline ? " aq-has-meta" : ""}${review ? " aq-review" : ""}`}
           ref={pillRef}
           data-mode={mode}
           data-status={status}
@@ -907,6 +955,14 @@ export default function Overlay({previewScene}: {previewScene?: string} = {}) {
                 {/* Слова пишет paintWords напрямую; React детей не рендерит. */}
                 <span ref={attachWordsHost} />
               </div>
+              {review && (
+                <div className="aq-review-actions" key={review} onPointerDown={(e) => e.stopPropagation()}>
+                  <button type="button" disabled={deciding} onClick={() => void decide(false)}>Отмена</button>
+                  <button type="button" className="aq-accept" disabled={deciding} onClick={() => void decide(true)}>
+                    Вставить
+                  </button>
+                </div>
+              )}
             </div>
           </>
         ) : null}

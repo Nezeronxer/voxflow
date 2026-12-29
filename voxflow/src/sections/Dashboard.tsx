@@ -174,7 +174,9 @@ export default function Dashboard({settings}: {settings: Settings}) {
             {recording ? <span /> : transcribing ? <Icon.Refresh /> : <Icon.Mic />}
           </button>
         </div>
-        <p>{transcribing ? "Готовый текст вставится автоматически" : <>
+        <p>{transcribing ? (settings.auto_insert
+          ? "Готовый текст вставится автоматически"
+          : "Подтвердите вставку на плашке") : <>
           {recording ? (settings.mode === "toggle" ? "Для остановки нажмите" : "Отпустите") : settings.mode === "toggle" ? "Или нажмите" : "Или удерживайте"}{" "}
           <kbd>{prettyHotkey(settings.hotkey)}</kbd>
         </>}</p>

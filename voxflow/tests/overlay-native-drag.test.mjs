@@ -11,13 +11,14 @@ const compiled = ts.transpileModule(source.slice(start, end), {
   compilerOptions: { target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
-function nativeHandlers() {
+function nativeHandlers(review = null) {
   const calls = [];
   const pointerRef = { current: null };
   const forbidden = () => { throw new Error("native drag used global cursor/window IPC"); };
   const factory = new Function(
     "nativeDragRef", "pointerRef", "pillRef", "pointInPillHit", "window",
     "cursorPosition", "scheduleManualDrag", "applyManualDrag", "invoke", "layerPositionRef", "moveLayerPill", "saveLayerPosition", "clampLayerToViewport",
+    "review", "blockTapUntil",
     `${compiled}\nreturn { onPillPointerDown, onPillPointerMove, onPillPointerUp, onPillPointerCancel };`,
   );
   const handlers = factory(
@@ -25,6 +26,7 @@ function nativeHandlers() {
     { devicePixelRatio: 2 }, forbidden, forbidden, forbidden,
     async (command) => { calls.push(command); },
     { current: { x: 0, y: -156 } }, () => { calls.push("local-move"); }, () => { calls.push("local-save"); }, () => {},
+    review, { current: 0 },
   );
   const event = (x, y) => ({
     button: 0, pointerId: 1, clientX: x, clientY: y, screenX: 0, screenY: 0,
@@ -33,6 +35,14 @@ function nativeHandlers() {
   });
   return { handlers, calls, pointerRef, event };
 }
+
+test("a tap during manual confirmation cannot start a recording", async () => {
+  const { handlers, calls, event } = nativeHandlers(1);
+  handlers.onPillPointerDown(event(120, 45));
+  handlers.onPillPointerUp(event(120, 45));
+  await Promise.resolve();
+  assert.deepEqual(calls, []);
+});
 
 test("Wayland layer short tap still toggles dictation without global cursor IPC", async () => {
   const { handlers, calls, event } = nativeHandlers();
@@ -92,7 +102,7 @@ test("mode growth and monitor resize re-clamp the capsule, preserving active gra
 test("scrolling the already inserted text cannot start another recording", async () => {
   const { handlers, calls, event, pointerRef } = nativeHandlers();
   const text = event(120, 45);
-  text.target.closest = selector => selector === ".aq-text" ? {} : null;
+  text.target.closest = selector => selector.includes(".aq-text") ? {} : null;
   handlers.onPillPointerDown(text);
   handlers.onPillPointerUp(text);
   await Promise.resolve();

@@ -1,26 +1,26 @@
 # VoxFlow 3.0
 
 Диктуйте по-русски и по-английски в чате, браузере, редакторе или терминале.
-Отпустите клавишу, и VoxFlow сам вставит обработанную фразу в выбранное поле. В плашке вы увидите готовый текст.
+Отпустите клавишу, и VoxFlow сам вставит обработанную фразу в выбранное поле. Для ручного подтверждения отключите «Автоматическая вставка» в настройках. На плашке появятся кнопки «Вставить» и «Отмена».
 После загрузки моделей можно работать без интернета, аккаунта и API-ключа.
 Официальные сборки бесплатны для личного использования.
 
-**[Скачать VoxFlow 3.0.4](https://github.com/Nezeronxer/voxflow/releases/tag/v3.0.4)** · [Первая диктовка](#первая-диктовка) · [Выбор модели](#выбор-модели) · [Все выпуски](https://github.com/Nezeronxer/voxflow/releases)
+**[Скачать VoxFlow 3.0.5](https://github.com/Nezeronxer/voxflow/releases/tag/v3.0.5)** · [Первая диктовка](#первая-диктовка) · [Выбор модели](#выбор-модели) · [Все выпуски](https://github.com/Nezeronxer/voxflow/releases)
 
 ![Главная VoxFlow 3.0 в тёмной теме с кнопкой записи, подсказкой клавиши и двумя последними диктовками](docs/screenshots/voxflow-3-home.png)
 
 ## Скачать и установить
 
-| Система | Файл версии 3.0.4 | Установка |
+| Система | Файл версии 3.0.5 | Установка |
 | --- | --- | --- |
-| Windows 10 или 11, x64 | [Установщик EXE](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.4/VoxFlow-Setup-3.0.4.exe) | Запустите мастер и выберите папку. |
-| macOS 11 и новее, Apple Silicon | [DMG](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.4/VoxFlow-macOS-3.0.4-arm64-signed-unnotarized.dmg) · [Архив приложения](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.4/VoxFlow-macOS-3.0.4-arm64-signed-unnotarized.app.zip) | Перетащите VoxFlow в «Программы». |
-| Linux x64 | [AppImage](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.4/VoxFlow-3.0.4-linux-x64.AppImage) | Разрешите выполнение файла и откройте его. |
-| Debian, Ubuntu и производные | [DEB](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.4/VoxFlow-3.0.4-linux-x64.deb) | Откройте пакет в центре приложений. |
-| Fedora, openSUSE | [RPM](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.4/VoxFlow-3.0.4-linux-x64.rpm) | Установите через менеджер пакетов. |
-| Arch Linux, Manjaro, EndeavourOS | [Пакет pacman](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.4/VoxFlow-3.0.4-linux-x64.pkg.tar.zst) | В папке загрузки выполните `sudo pacman -U ./VoxFlow-3.0.4-linux-x64.pkg.tar.zst`. |
+| Windows 10 или 11, x64 | [Установщик EXE](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.5/VoxFlow-Setup-3.0.5.exe) | Запустите мастер и выберите папку. |
+| macOS 11 и новее, Apple Silicon | [DMG](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.5/VoxFlow-macOS-3.0.5-arm64-signed-unnotarized.dmg) · [Архив приложения](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.5/VoxFlow-macOS-3.0.5-arm64-signed-unnotarized.app.zip) | Перетащите VoxFlow в «Программы». |
+| Linux x64 | [AppImage](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.5/VoxFlow-3.0.5-linux-x64.AppImage) | Разрешите выполнение файла и откройте его. |
+| Debian, Ubuntu и производные | [DEB](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.5/VoxFlow-3.0.5-linux-x64.deb) | Откройте пакет в центре приложений. |
+| Fedora, openSUSE | [RPM](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.5/VoxFlow-3.0.5-linux-x64.rpm) | Установите через менеджер пакетов. |
+| Arch Linux, Manjaro, EndeavourOS | [Пакет pacman](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.5/VoxFlow-3.0.5-linux-x64.pkg.tar.zst) | В папке загрузки выполните `sudo pacman -U ./VoxFlow-3.0.5-linux-x64.pkg.tar.zst`. |
 
-Контрольные суммы SHA-256 для [Windows](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.4/SHA256SUMS-windows.txt), [macOS](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.4/SHA256SUMS.txt) и [Linux](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.4/SHA256SUMS-linux.txt).
+Контрольные суммы SHA-256 для [Windows](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.5/SHA256SUMS-windows.txt), [macOS](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.5/SHA256SUMS.txt) и [Linux](https://github.com/Nezeronxer/voxflow/releases/download/v3.0.5/SHA256SUMS-linux.txt).
 
 <details>
 <summary>Windows · подпись и WebView2</summary>

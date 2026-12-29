@@ -192,6 +192,18 @@ export default function Control({
         </Field>
 
         <Field
+          icon="clipboard-text" label="Автоматическая вставка"
+          hint={settings.auto_insert
+            ? "Готовый текст сразу попадает в активное поле"
+            : "Нажмите «Вставить» на плашке, чтобы подтвердить текст"}
+        >
+          <Switch
+            checked={settings.auto_insert}
+            onChange={(v) => update({ auto_insert: v })}
+          />
+        </Field>
+
+        <Field
           icon="keyboard" label="Горячая клавиша диктовки"
           hint={HOTKEY_FIELD_HINT}
         >

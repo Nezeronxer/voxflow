@@ -280,7 +280,7 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
         }
         app.emit(
             "partial",
-            json!({"prepared":true,"reviewId":seq,"text":"Черновик","seq":seq}),
+            json!({"prepared":true,"text":"Черновик","seq":seq}),
         )?;
         check(app, &results, "", false)?;
         if !hosted_paste() {
@@ -288,6 +288,50 @@ fn exercise(app: &AppHandle, ready: Receiver<()>, results: Receiver<bool>) -> Re
                 dry_log().len() == index,
                 "paste during recording or processing"
             );
+        }
+        if index == 0 || index == 3 {
+            for accept in [false, true] {
+                let worker = app.clone();
+                let payload = json!({"prepared":true,"text":text,"seq":seq});
+                let (tx, rx) = mpsc::channel();
+                thread::spawn(move || {
+                    let _ = tx.send(wait(&worker, payload, || true));
+                });
+                let window = app.get_webview_window("overlay").context("overlay")?;
+                window.eval(r#"(() => {
+                    const deadline = performance.now() + 4500;
+                    function ready() {
+                        const button = document.querySelector('.aq-accept');
+                        const rect = button?.getBoundingClientRect();
+                        const visible = rect?.height > 0 && rect.bottom <= innerHeight && !button.disabled;
+                        if (visible || performance.now() > deadline) {
+                            window.__TAURI_INTERNALS__.invoke('qa_result', { value: visible });
+                        } else requestAnimationFrame(ready);
+                    }
+                    ready();
+                })()"#)?;
+                ensure!(
+                    results.recv_timeout(Duration::from_secs(6))?,
+                    "missing actions"
+                );
+                thread::sleep(Duration::from_millis(600));
+                ensure!(
+                    matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)),
+                    "early paste"
+                );
+                window.eval(if accept {
+                    "document.querySelector('.aq-accept').click()"
+                } else {
+                    "document.querySelector('.aq-review-actions button').click()"
+                })?;
+                ensure!(
+                    rx.recv_timeout(Duration::from_secs(6))?? == accept,
+                    "wrong decision"
+                );
+                if !accept {
+                    check(app, &results, "", false)?;
+                }
+            }
         }
         let start = Instant::now();
         if hosted_paste() {
@@ -339,7 +383,12 @@ fn main() {
     tauri::Builder::default()
         .manage(a)
         .manage(c)
-        .invoke_handler(tauri::generate_handler![qa_result, overlay_box])
+        .manage(voxflow_lib::review::ReviewGate::default())
+        .invoke_handler(tauri::generate_handler![
+            qa_result,
+            overlay_box,
+            voxflow_lib::review::review_decision
+        ])
         .setup(move |app| {
             let app = app.handle().clone();
             thread::spawn(move || {

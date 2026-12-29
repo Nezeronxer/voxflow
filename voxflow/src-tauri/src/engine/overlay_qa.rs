@@ -3,6 +3,7 @@
 use super::*;
 pub use super::{emit_final_preview, live_partial_payload};
 pub use crate::inject::{dry_log, inject_keep_clipboard};
+pub use crate::review::wait;
 use anyhow::{ensure, Result};
 
 #[cfg(target_os = "macos")]

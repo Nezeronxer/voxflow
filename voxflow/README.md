@@ -25,7 +25,7 @@ From the repository root:
 cargo fmt --manifest-path voxflow/src-tauri/Cargo.toml --all -- --check
 cargo clippy --locked --manifest-path voxflow/src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --locked --manifest-path voxflow/src-tauri/Cargo.toml --lib
-python3 script/check_versions.py --tag v3.0.4
+python3 script/check_versions.py --tag v3.0.5
 ```
 
 ## Packaging
@@ -111,7 +111,7 @@ produces an error naming the package for your distribution.
 ### X11
 
 XRecord handles the global hotkey. Hold it to talk or double-tap to latch.
-After processing, VoxFlow inserts the final text automatically and shows it in the overlay.
+After processing, VoxFlow inserts the final text automatically and shows it in the overlay. Turn off «Автоматическая вставка» in Settings to confirm or cancel each insertion.
 VoxFlow uses Ctrl+V or, with `xprop` and a recognized terminal, Ctrl+Shift+V.
 The final text stays on the clipboard. Press Esc during recording or processing to cancel.
 
@@ -153,7 +153,7 @@ package and its matching `SHA256SUMS-linux.txt`, run:
 
 ```sh
 grep -E '^[0-9a-f]{64}  VoxFlow-3\.0\.2-linux-x64\.pkg\.tar\.zst$' SHA256SUMS-linux.txt | sha256sum --check - &&
-  sudo pacman -U ./VoxFlow-3.0.4-linux-x64.pkg.tar.zst
+  sudo pacman -U ./VoxFlow-3.0.5-linux-x64.pkg.tar.zst
 ```
 
 The AppImage replaces itself with the verified release asset

@@ -25,6 +25,7 @@ export interface Settings {
   smart_prompt_enabled: boolean;
   smart_prompt_source: string;
   smart_prompt_instruction: string;
+  auto_insert: boolean;
   paste_method: string;
   play_sounds: boolean;
   auto_mute: boolean;
@@ -225,6 +226,7 @@ export const DEFAULT_SETTINGS: Settings = {
   smart_prompt_enabled: true,
   smart_prompt_source: "",
   smart_prompt_instruction: "",
+  auto_insert: true,
   paste_method: "clipboard",
   play_sounds: true,
   auto_mute: true,
@@ -354,7 +356,7 @@ export interface TranscriptEvent {
 // "ru"/"en" → бейдж RU/EN. Незнакомое значение трактуется как null.
 export type DetectedLang = "ru" | "en" | null;
 
-// Плашка показывает только итог после успешной вставки.
+// На плашке виден готовый текст для подтверждения или итог вставки.
 export interface PartialEvent {
   text?: string;
   committed?: string;
@@ -362,6 +364,8 @@ export interface PartialEvent {
   processed?: boolean;
   recognized?: boolean;
   settled?: boolean;
+  prepared?: boolean;
+  reviewId?: number;
   fallback?: string | null;
   final?: boolean;
   seq?: number;

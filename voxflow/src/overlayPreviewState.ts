@@ -14,16 +14,18 @@ export type OverlayPreviewResolution = {
 };
 
 export function resolveOverlayPreviewEvent(
-  _status: OverlayStatus,
+  status: OverlayStatus,
   currentSeq: number,
   finalSeq: number,
   payload: PartialEvent,
 ): OverlayPreviewResolution {
   const { seq, text } = payload;
   const isFinal = payload.final === true;
-  // Even a locally processed partial may change before insertion.
+  // A recognition marked "processed" has only gone through local rules.
+  // Only the prepared string and the actual insertion receipt are displayable.
   if (seq == null || !Number.isSafeInteger(seq) || seq < currentSeq || seq <= finalSeq ||
-      !isFinal ||
+      (!isFinal && (payload.prepared !== true || status !== "transcribing" ||
+        !Number.isSafeInteger(payload.reviewId) || (payload.reviewId ?? 0) <= 0)) ||
       typeof text !== "string" || (!text.trim() && !text.includes("\n"))) {
     return { currentSeq, finalSeq, preview: null };
   }
@@ -31,7 +33,7 @@ export function resolveOverlayPreviewEvent(
   const display = text.trim() ? text : text.includes("\n\n") ? "Новый абзац" : "Новая строка";
   return {
     currentSeq: seq,
-    finalSeq: seq,
+    finalSeq: isFinal ? seq : finalSeq,
     preview: {
       text: display,
       committedLen: Array.from(display).length,

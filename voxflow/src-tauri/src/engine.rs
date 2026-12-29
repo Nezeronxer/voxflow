@@ -4307,7 +4307,12 @@ fn process_utterance(
             current_or_restored_target(ctx, &mut target_fp, "перед удалённым rewrite");
         context_ms += context_started.elapsed().as_millis() as u64;
         let Some(fresh_actx) = fresh_target else {
-            if current() {
+            if current() && !s.auto_insert {
+                emit_error(
+                    &ctx.app,
+                    "Окно сменилось. Текст не отправлен и не вставлен.",
+                );
+            } else if current() {
                 keep_final_in_clipboard(
                     ctx,
                     &text,
@@ -4422,6 +4427,15 @@ fn process_utterance(
         dbg_log("финал: отменён Esc — вставку пропускаем");
         let _ = std::fs::remove_file(&wav);
         return Ok(());
+    }
+
+    if !s.auto_insert {
+        let mut payload = settled_partial_payload(&text, &text, my_gen, lang_badge);
+        payload["prepared"] = true.into();
+        payload["fallback"] = fallback.into();
+        if !crate::review::wait(&ctx.app, payload, current)? {
+            return Ok(());
+        }
     }
 
     // ── Финальная вставка ──

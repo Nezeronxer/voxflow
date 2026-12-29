@@ -76,6 +76,7 @@ pub struct Settings {
     pub smart_prompt_source: String,
     /// Внутренняя инструкция для модели: как превращать диктовку в готовый текст.
     pub smart_prompt_instruction: String,
+    pub auto_insert: bool,
     /// "clipboard" | "type".
     pub paste_method: String,
     /// Звук старт/стоп.
@@ -251,6 +252,7 @@ impl Default for Settings {
             smart_prompt_enabled: true,
             smart_prompt_source: String::new(),
             smart_prompt_instruction: String::new(),
+            auto_insert: true,
             paste_method: "clipboard".into(),
             play_sounds: true,
             auto_mute: true,
@@ -619,6 +621,16 @@ mod tests {
             assert!(!s.asr_unload_idle);
             assert_eq!(s.asr_unload_after_min, want, "{raw}");
         }
+    }
+
+    #[test]
+    fn manual_insert_survives_settings_reload() {
+        let mut s: Settings = serde_json::from_str("{}").unwrap();
+        assert!(s.auto_insert);
+        s.auto_insert = false;
+        let mut saved: Settings = serde_json::from_value(serde_json::to_value(s).unwrap()).unwrap();
+        saved.normalize_user_values();
+        assert!(!saved.auto_insert);
     }
 
     #[test]
